@@ -1,0 +1,324 @@
+import {
+    Alert,
+    Backdrop,
+    Box,
+    Button,
+    CircularProgress,
+    FormControlLabel,
+    Paper,
+    Radio,
+    RadioGroup,
+    Snackbar,
+    TextField,
+    Typography,
+} from '@mui/material';
+import { useEffect, useRef, useState } from 'react';
+import { router, useForm, usePage } from '@inertiajs/react';
+
+import { submitExam,startExam, cheat } from '@/actions/App/Http/Controllers/ExamController';
+
+export default function Show({ exam, questions,questions_count }) {
+    console.log(exam)
+    const { auth } = usePage().props;
+    const { errors } = usePage().props;
+    // ---------- Exam UI State ----------
+    const [show, setShow] = useState(false);
+    const [cheatPause, setCheatPause] = useState(false);
+
+    // ---------- Form Only Used for Submit ----------
+    const { data, setData, post } = useForm({
+        answers: {},   // final submit only
+    });
+
+    // ---------- Auto Save State ----------
+    const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+    const answersRef = useRef({});     // always latest value (fix stale state)
+    const saveTimer = useRef<any>(null);
+
+    // Local state used for rendering UI
+    const [answers, setAnswers] = useState({});
+
+    // ---------- Auto Save ----------
+    const autoSave = (qid: string, choiceId: string) => {
+        // update UI state
+        setAnswers(prev => {
+            const updated = { ...prev, [qid]: choiceId };
+            answersRef.current = updated;          // sync snapshot
+            return updated;
+        });
+
+        setSaveStatus("saving");
+        clearTimeout(saveTimer.current);
+
+        saveTimer.current = setTimeout(() => {
+            router.post(
+                `/exams/${exam.id}/autosave`,
+                { answers: answersRef.current },
+                {
+                    preserveState: true,
+                    preserveScroll: true,
+                    onSuccess: () => setSaveStatus("saved"),
+                    onError: () => setSaveStatus("error"),
+                }
+            );
+        }, 500);
+    };
+    useEffect(() => {
+        const restored = {};
+        if(!questions || questions?.length === 0) return
+        questions.forEach(q => {
+            if (q.answer_choice) {
+                restored[q.id] = q.answer_choice;
+                answersRef.current[q.id] = q.answer_choice;
+            }
+        });
+        setAnswers(restored);
+    }, [questions]);
+
+
+    // ---------- Start Exam ----------
+    const handleStartExam = () => {
+        document.documentElement.requestFullscreen?.();
+
+        router.post(startExam(exam.id).url, {}, {
+            preserveState: true,
+            onSuccess: () => setShow(true),
+        });
+    };
+
+    // ---------- Submit ----------
+    const handleSubmit = () => {
+        setData("answers", answersRef.current);
+        post(submitExam(exam.id).url);
+    };
+
+    // ---------- Cheat Detection ----------
+    const reportCheat = (type: string) => {
+        router.post(cheat(exam.id).url, { type });
+        setCheatPause(true);
+
+    };
+
+    useEffect(() => {
+        if (auth?.student?.status === 'paused') setCheatPause(true);
+    }, []);
+
+    // เมื่อ cheatPause เปิด — lock scroll
+    useEffect(() => {
+        document.body.style.overflow = cheatPause ? "hidden" : "auto";
+        return () => { document.body.style.overflow = "auto"; };
+    }, [cheatPause]);
+
+    useEffect(() => {
+        if (!show) return; // 🔥 ยังไม่เริ่มสอบ → ไม่ต้องเริ่ม anti-cheat
+
+        const onFull = () => !document.fullscreenElement && reportCheat("exit_fullscreen");
+        const onTab = () => document.visibilityState === "hidden" && reportCheat("tab_switch");
+
+        const blockDevtools = (e: KeyboardEvent) => {
+            if (e.key === "F12" || (e.ctrlKey && e.shiftKey && ["I", "J", "C"].includes(e.key))) {
+                e.preventDefault();
+            }
+        };
+
+        const preventDefaultAction = (e) => e.preventDefault();
+        const handleContextMenu = (e) => e.preventDefault();
+
+        document.addEventListener("visibilitychange", onTab);
+        document.addEventListener("fullscreenchange", onFull);
+        document.addEventListener("keydown", blockDevtools);
+        document.addEventListener("contextmenu", handleContextMenu);
+
+        document.addEventListener("selectstart", preventDefaultAction);
+        document.addEventListener("copy", preventDefaultAction);
+        document.addEventListener("cut", preventDefaultAction);
+        document.addEventListener("paste", preventDefaultAction);
+        document.addEventListener("dragstart", preventDefaultAction);
+
+        return () => {
+            document.removeEventListener("visibilitychange", onTab);
+            document.removeEventListener("fullscreenchange", onFull);
+            document.removeEventListener("keydown", blockDevtools);
+            document.removeEventListener("contextmenu", handleContextMenu);
+
+            document.removeEventListener("selectstart", preventDefaultAction);
+            document.removeEventListener("copy", preventDefaultAction);
+            document.removeEventListener("cut", preventDefaultAction);
+            document.removeEventListener("paste", preventDefaultAction);
+            document.removeEventListener("dragstart", preventDefaultAction);
+        };
+
+    }, [show]); // 🔥 listen เฉพาะหลังเริ่มสอบ
+
+    // -------------------------------------------------------------
+    // UI
+    // -------------------------------------------------------------
+    return (
+        <Box sx={{ background: '#f6f6f6', minHeight: '100vh', pb: 10 , userSelect: "none",
+            WebkitUserSelect: "none",
+            WebkitTouchCallout: "none" }}>
+            {/* Header */}
+            <Paper sx={{
+                p: 4, m: 2, borderRadius: '12px', position: 'relative',
+                boxShadow: '0 2px 6px rgba(0,0,0,0.15)',
+            }}>
+                <Box sx={{
+                    height: 10, width: '100%', position: 'absolute',
+                    top: 0, left: 0, background: 'linear-gradient(90deg, #673ab7, #3f51b5)',
+                    borderRadius: '12px 12px 0 0',
+                }} />
+
+                <Typography sx={{ fontSize: '1.8rem', fontWeight: 600 }}>
+                    {exam.form.title} (<b>{questions_count} ข้อ</b>)
+                </Typography>
+
+                <Typography sx={{ mt: 1, color: '#5f6368' }}>
+                    {exam.form.description}
+                </Typography>
+
+                {/* Save Status */}
+                <Box sx={{ display: "flex", alignItems: "center", mt: 1 }}>
+                    {saveStatus === "saving" && (
+                        <>
+                            <CircularProgress size={16} sx={{ mr: 1 }} />
+                            <Typography variant="body2">กำลังบันทึก...</Typography>
+                        </>
+                    )}
+                    {saveStatus === "saved" && (
+                        <Typography variant="body2" color="green">✔ บันทึกแล้ว</Typography>
+                    )}
+                    {saveStatus === "error" && (
+                        <Typography variant="body2" color="error">
+                            ⚠ บันทึกล้มเหลว — กำลังพยายามใหม่...
+                        </Typography>
+                    )}
+                </Box>
+            </Paper>
+
+            {/* Before Start */}
+            {!show && (
+                <Box sx={{ px: { xs: 1.5, sm: 2 } }}>
+                    <Paper sx={{
+                        p: 4, m: 2, borderRadius: 4,
+                        boxShadow: "0 4px 10px rgba(0,0,0,0.1)",
+                        maxWidth: 700, mx: "auto",
+                    }}>
+                        <Typography variant="h5" fontWeight={700}>
+                            ผู้คุมสอบ: {exam.form.owner.name}
+                        </Typography>
+
+                        <Typography variant="h5" fontWeight={700}>
+                            ผู้เข้าสอบ: {auth?.student.name}
+                        </Typography>
+
+
+                        <Typography sx={{ mt: 1, color: "text.secondary" }}>
+                            เวลาเข้าสอบ: {exam.start_date}
+                            <br />
+                            เวลาสิ้นสุด: {exam.end_date}
+                        </Typography>
+
+                        <Box sx={{ my: 3, borderBottom: "1px solid #ddd" }} />
+
+                        <Typography variant="h6" fontWeight={600}>กติกาการสอบ</Typography>
+                        <ul style={{ marginTop: 8, color: "#5f6368", lineHeight: 1.7 }}>
+                            <li>ห้ามสลับแท็บ / เปิดหน้าต่างใหม่</li>
+                            <li>ห้ามปิดโหมดเต็มจอ</li>
+                            <li>ห้ามเปิด Developer Tools</li>
+                            <li>ห้ามคัดลอกข้อความ</li>
+                            <li>ห้ามแคปหน้าจอ</li>
+                        </ul>
+
+                        <Alert severity="warning" sx={{ mt: 3 }} variant="outlined">
+                            โปรดอ่านกติกาให้เข้าใจ ก่อนเริ่มทำข้อสอบ
+                        </Alert>
+
+                        <Box textAlign="center" sx={{ mt: 4 }}>
+                            <Button variant="contained" size="large" sx={{ px: 4 }} disabled={auth?.student.status == 'banned'} onClick={handleStartExam}>
+
+                                {
+                                    auth?.student.status == 'banned' ? "คุณถูกระงับการสอบ" : "เริ่มทำข้อสอบ"
+                                }
+                            </Button>
+                        </Box>
+                    </Paper>
+                </Box>
+            )}
+
+            {/* Exam Body */}
+            {show && (
+                <Box sx={{ maxWidth: 700, mx: 'auto', mt: 4, px: 2 }}>
+                    {questions.map((q, index) => (
+                        <Paper key={q.id} sx={{ p: 4, borderRadius: 4, mb: 3 }}>
+                            <Typography variant="h5" fontWeight="bold">
+                                {index + 1}. {q.question.question_text}
+                            </Typography>
+
+                            <Typography variant="caption" color="text.secondary">{q.description}</Typography>
+
+                            <RadioGroup
+                                value={answers[q.id] || ""}
+                                onChange={(e) => autoSave(q.id, e.target.value)}
+                                sx={{ mt: 2 }}
+                            >
+                                {q.question.choices.map(c => (
+                                    <FormControlLabel
+                                        key={c.id}
+                                        value={c.id}
+                                        control={<Radio />}
+                                        label={c.choice_text}
+                                    />
+                                ))}
+                            </RadioGroup>
+                        </Paper>
+                    ))}
+                    {errors.not_complete && (
+                        <Alert severity="error" sx={{ mb: 2 }}>
+                            {errors.not_complete}
+                        </Alert>
+                    )}
+
+                    {errors.exam && (
+                        <Alert severity="error" sx={{ mb: 2 }}>
+                            {errors.exam}
+                        </Alert>
+                    )}
+
+
+                    <Button
+                        variant="contained"
+                        color="success"
+                        fullWidth
+                        size="large"
+                        onClick={handleSubmit}
+                        disabled={saveStatus == 'saving'}
+                    >
+                        ส่งคำตอบ
+                    </Button>
+                </Box>
+            )}
+
+            {/* Cheat Pause Screen */}
+            <Backdrop
+                open={cheatPause}
+                sx={{
+                    color: '#fff',
+                    zIndex: theme => theme.zIndex.drawer + 9999,
+                    backdropFilter: 'blur(8px)',
+                    bgcolor: 'rgba(0,0,0,0.65)',
+                    flexDirection: 'column'
+                }}
+            >
+                <Typography variant="h3" fontWeight="bold" sx={{ mb: 2 }}>
+                    ตรวจพบการโกง
+                </Typography>
+                <Typography variant="h5" sx={{ mb: 3, color: '#ffe082' }}>
+                    รอครูคุมสอบตัดสินใจ...
+                </Typography>
+                <Alert severity="error" variant="filled" sx={{ maxWidth: 400 }}>
+                    คุณได้ละเมิดกติกาการสอบ ระบบได้แจ้งครูเรียบร้อยแล้ว
+                </Alert>
+            </Backdrop>
+        </Box>
+    );
+}

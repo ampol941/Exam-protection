@@ -1,0 +1,11 @@
+{
+    "mcpServers": {
+        "laravel-boost": {
+            "command": "/usr/bin/php",
+            "args": [
+                "/home/mark/Workspace/EyeGuard/artisan",
+                "boost:mcp"
+            ]
+        }
+    }
+}
