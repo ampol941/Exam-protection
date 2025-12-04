@@ -21,6 +21,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        \Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::except([
+            '/exams/*',
+        ]);
+
         Inertia::share([
             'auth.student' => function () {
                 return Auth::guard('student')->user() ? Auth::guard('student')->user()->only('id', 'name', 'number', 'room') : null;

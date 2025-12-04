@@ -20,6 +20,10 @@ class FormController extends Controller
         Auth::login($user);
     }
 
+    private function ensureUserIsOwner(Form $form) {
+        if($form->owner_id != Auth::id()) abort(403, 'Unauthorized');
+    }
+
     /** ------------------------------
      *  Helper: Load full form structure
      * ------------------------------*/
@@ -42,8 +46,7 @@ class FormController extends Controller
      * ------------------------------*/
     public function show(Form $form)
     {
-        $this->devLogin();
-
+        $this->ensureUserIsOwner($form);
         return Inertia::render('forms/show', [
             'form' => $this->loadForm($form),
         ]);
@@ -62,8 +65,6 @@ class FormController extends Controller
      * ------------------------------*/
     public function store(Request $request)
     {
-
-        $this->devLogin();
 
         $validator = Validator::make($request->all(), [
             'title' => 'required|string',
@@ -143,7 +144,7 @@ class FormController extends Controller
      * ------------------------------*/
     public function index(Request $request)
     {
-        $this->devLogin();
+
         $search = $request->search;
         $forms = Form::where('owner_id', $request->user()->id)->when($search, function ($q) use ($search) {
             $q->where('title', 'like', "%$search%");
@@ -160,8 +161,7 @@ class FormController extends Controller
     public function update(Request $request, Form $form)
     {
 
-        $this->devLogin();
-
+        $this->ensureUserIsOwner($form);
         $validator = Validator::make($request->all(), [
             'title' => 'required|string',
             'description' => 'nullable|string',
@@ -248,6 +248,7 @@ class FormController extends Controller
      * ------------------------------*/
     public function edit(Form $form, Request $request)
     {
+        $this->ensureUserIsOwner($form);
         $search = $request->search;
 
         $exams = $form->exams()
@@ -269,6 +270,7 @@ class FormController extends Controller
 
 
     public function destroy(Form $form){
+        $this->ensureUserIsOwner($form);
         $form->delete();
         return redirect()->route('forms.index')->with('success', 'ลบสำเร็จ');
     }

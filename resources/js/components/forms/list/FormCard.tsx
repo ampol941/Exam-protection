@@ -10,7 +10,11 @@ import {
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import DescriptionIcon from "@mui/icons-material/Description";
 import { Link } from "@inertiajs/react";
+import dayjs from 'dayjs';
+import "dayjs/locale/th";
 
+// ตั้งภาษาเป็นไทย
+dayjs.locale("th");
 export default function FormCard({ f, openMenu }) {
     return (
         <Link href={`/forms/${f.id}/edit`} style={{ textDecoration: "none" }}>
@@ -38,7 +42,10 @@ export default function FormCard({ f, openMenu }) {
                             <Stack direction="row" spacing={1} alignItems="center">
                                 <DescriptionIcon sx={{ fontSize: 18, color: "#673ab7" }} />
                                 <Typography sx={{ fontSize: 14, color: "text.secondary" }}>
-                                    สร้างเมื่อ วว ดด ปปปป
+                                    สร้างเมื่อ {
+                                    `${dayjs(f.created_at).format('DD MMM ')}${dayjs(f.created_at).year() + 543}`
+                                }
+
                                 </Typography>
                             </Stack>
 

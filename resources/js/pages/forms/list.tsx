@@ -25,6 +25,7 @@ import useFormList from "@/hooks/useFormList";
 import { destroy } from "@/actions/App/Http/Controllers/FormController";
 
 export default function FormListPage({ forms }) {
+    console.log(forms);
     const {
         search,
         setSearch,

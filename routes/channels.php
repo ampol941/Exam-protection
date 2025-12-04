@@ -10,6 +10,10 @@ Broadcast::channel('online', function ($user) {
 });
 
 Broadcast::channel('exam.{examId}', function ($user, $examId) {
+    Logger('Broadcast auth check', [
+        'user_id' => $user?->id,
+        'exam_id' => $examId
+    ]);
     return true; // หรือเช็คว่าเป็น teacher ก็ได้
 });
 

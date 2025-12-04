@@ -55,7 +55,7 @@ return [
     'ends_with' => ':attribute ต้องลงท้ายด้วย: :values',
 
     'enum' => ':attribute ที่เลือกไม่ถูกต้อง',
-    'exists' => ':attribute ที่เลือกไม่ถูกต้อง',
+    'exists' => ':attributeนี้ ไม่มีอยู่ในระบบ',
 
     'extensions' => ':attribute ต้องเป็นไฟล์ประเภท: :values',
     'file' => ':attribute ต้องเป็นไฟล์',
@@ -202,6 +202,8 @@ return [
     */
     'attributes' => [
         'title' => 'ชื่อแบบฟอร์ม',
+        'email' => 'อีเมล',
+        'password' => 'รหัสผ่าน',
         'name' => 'ชื่อ',
         'number' => 'เลขที่',
         'room' => 'ห้อง',

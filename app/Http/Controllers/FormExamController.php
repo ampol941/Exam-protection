@@ -9,14 +9,12 @@ use Illuminate\Support\Facades\Auth;
 
 class FormExamController extends Controller
 {
-    private function devLogin()
-    {
-        $user = User::find(1);
-        Auth::login($user);
+    private function ensureUserIsOwner(Form $form) {
+        if($form->owner_id != Auth::id()) abort(403, 'Unauthorized');
     }
 
     public function store(Form $form, Request $request) {
-        $this->devLogin();
+        $this->ensureUserIsOwner($form);
         $validated = $request->validate([
             'title' => 'required|string|max:255',
             'start_date' => 'required|date',

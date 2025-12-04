@@ -36,6 +36,7 @@ import AuthLayout from '@/layouts/AuthLayout';
 import { ExamStatsCard } from '@/components/exams/ExamStatsCard';
 import { allowCheat } from '@/actions/App/Http/Controllers/ExamController';
 import { banCheat } from '@/actions/App/Http/Controllers/ExamController';
+
 export default function Monitor({ exam, participants }) {
     console.log(exam);
     const [rows, setRows] = useState(participants);
@@ -327,6 +328,18 @@ export default function Monitor({ exam, participants }) {
                 }}
             >
                 <DataGrid
+                    localeText={{
+                        noRowsLabel: 'ไม่มีข้อมูล',
+                        paginationRowsPerPage: 'แถวต่อหน้า',
+                        paginationDisplayedRows: ({ from, to, count, estimated }) => {
+                            if (!estimated) {
+                                return `${from}–${to} จาก ${count !== -1 ? count : `more than ${to}`}`;
+                            }
+                            const estimatedLabel = estimated && estimated > to ? `around ${estimated}` : `more than ${to}`;
+                            return `${from}–${to} จาก ${count !== -1 ? count : estimatedLabel}`;
+                        },
+                    }}
+
                     rows={rows}
                     columns={columns}
                     getRowId={(r) => r.id}

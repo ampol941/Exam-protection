@@ -9,33 +9,24 @@ import {
     ToggleButton,
     Alert
 } from "@mui/material";
-import { router } from "@inertiajs/react";
-
+import { router, useForm } from '@inertiajs/react';
+import { login } from '@/actions/App/Http/Controllers/AuthController';
 export default function Login() {
-    const [role, setRole] = useState("student");
-    const [studentId, setStudentId] = useState("");
-    const [birthday, setBirthday] = useState("");
-    const [email, setEmail] = useState("");
-    const [password, setPassword] = useState("");
-
-    function handleLogin(e) {
-        e.preventDefault();
-
-        if (role === "student") {
-            router.post("/login/student", {
-                student_id: studentId,
-                birthday,
-            });
-        } else {
-            router.post("/login/teacher", {
-                email,
-                password,
-            });
-        }
-    }
+    const form = useForm({
+        email: "",
+        password: "",
+    });
+    const handleLogin = () => {
+        form.submit(login());
+    };
 
     return (
         <Box
+            component="form"
+            onSubmit={(e) => {
+                e.preventDefault();
+                handleLogin();
+            }}
             sx={{
                 background: "#f6f6f6",
                 minHeight: "100vh",
@@ -87,131 +78,42 @@ export default function Login() {
                     ระบบทำข้อสอบออนไลน์ (EyeGuard)
                 </Typography>
 
+                    <>
+                        <TextField
+                            label="อีเมล"
+                            type="email"
+                            fullWidth
+                            required
+                            value={form.data.email}
+                            error={!!form.errors.email}
+                            helperText={form.errors.email}
+                            onChange={(e) => form.setData('email', e.target.value)}
+                            sx={{ mb: 2 }}
+                        />
 
-                {/* Switch Role */}
-                <ToggleButtonGroup
-                    value={role}
-                    exclusive
+                        <TextField
+                            label="รหัสผ่าน"
+                            type="password"
+                            fullWidth
+                            required
+                            value={form.data.password}
+                            error={!!form.errors.password}
+                            helperText={form.errors.password}
+                            onChange={(e) => form.setData('password', e.target.value)}
+                            sx={{ mb: 2 }}
+                        />
+
+                    </>
+                <Button
+                    type="submit"
+                    variant="contained"
+                    size="large"
                     fullWidth
-                    onChange={(e, val) => val && setRole(val)}
-                    sx={{ mb: 3 }}
+                    sx={{ mt: 1, py: 1.3 }}
                 >
-                    <ToggleButton
-                        value="student"
-                        sx={{
-                            fontWeight: 600,
-                            color: "#333",
-                            borderColor: "#bbb",
-                            "&.Mui-selected": {
-                                backgroundColor: "#673ab7",
-                                color: "white",
-                                "&:hover": {
-                                    backgroundColor: "#5e35b1",
-                                }
-                            },
-                            "&:hover": {
-                                backgroundColor: "#eee"
-                            }
-                        }}
-                    >
-                        นักเรียน
-                    </ToggleButton>
+                    เข้าสู่ระบบ
+                </Button>
 
-                    <ToggleButton
-                        value="teacher"
-                        sx={{
-                            fontWeight: 600,
-                            color: "#333",
-                            borderColor: "#bbb",
-                            "&.Mui-selected": {
-                                backgroundColor: "#673ab7",
-                                color: "white",
-                                "&:hover": {
-                                    backgroundColor: "#5e35b1",
-                                }
-                            },
-                            "&:hover": {
-                                backgroundColor: "#eee"
-                            }
-                        }}
-                    >
-                        ครู
-                    </ToggleButton>
-                </ToggleButtonGroup>
-
-
-                {/* Login Form */}
-                <form onSubmit={handleLogin}>
-                    {role === "student" ? (
-                        <>
-                            <TextField
-                                label="รหัสประจำตัวนักเรียน"
-                                fullWidth
-                                required
-                                value={studentId}
-                                onChange={(e) => setStudentId(e.target.value)}
-                                sx={{ mb: 2 }}
-                            />
-
-                            <TextField
-                                label="วันเกิด (วัน/เดือน/ปี)"
-                                placeholder="เช่น 12/05/2551"
-                                fullWidth
-                                required
-                                value={birthday}
-                                onChange={(e) => setBirthday(e.target.value)}
-                                sx={{ mb: 2 }}
-                            />
-
-                            {/*<Alert severity="info" sx={{ mb: 3 }}>*/}
-                            {/*    นักเรียนเข้าสู่ระบบด้วย*/}
-                            {/*    <br />*/}
-                            {/*    <b>รหัสประจำตัว</b>*/}
-                            {/*    <br />*/}
-                            {/*    <b>วันเกิด (วัน/เดือน/ปี)</b>*/}
-
-
-                            {/*</Alert>*/}
-                        </>
-                    ) : (
-                        <>
-                            <TextField
-                                label="อีเมล"
-                                type="email"
-                                fullWidth
-                                required
-                                value={email}
-                                onChange={(e) => setEmail(e.target.value)}
-                                sx={{ mb: 2 }}
-                            />
-
-                            <TextField
-                                label="รหัสผ่าน"
-                                type="password"
-                                fullWidth
-                                required
-                                value={password}
-                                onChange={(e) => setPassword(e.target.value)}
-                                sx={{ mb: 2 }}
-                            />
-
-                            {/*<Alert severity="info" sx={{ mb: 3 }}>*/}
-                            {/*    ครูเข้าสู่ระบบด้วย <b>อีเมล</b> และ <b>รหัสผ่าน</b>*/}
-                            {/*    เพื่อเข้าหน้าจัดการข้อสอบและดูสถานะการทำข้อสอบแบบเรียลไทม์*/}
-                            {/*</Alert>*/}
-                        </>
-                    )}
-
-                    <Button
-                        type="submit"
-                        variant="contained"
-                        size="large"
-                        fullWidth
-                        sx={{ mt: 1, py: 1.3 }}
-                    >
-                        เข้าสู่ระบบ
-                    </Button>
-                </form>
             </Paper>
         </Box>
     );

@@ -5,14 +5,14 @@ import laravel from 'laravel-vite-plugin';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-    // server: {
-    //     host: '0.0.0.0',
-    //     port: 5173,
-    //     cors: true,
-    //     hmr: {
-    //         host: '10.10.74.229',
-    //     },
-    // },
+    server: {
+        host: '0.0.0.0',
+        port: 5173,
+        cors: true,
+        hmr: {
+            host: '192.168.0.10',
+        },
+    },
     plugins: [
         laravel({
             input: ['resources/css/app.css', 'resources/js/app.tsx'],
