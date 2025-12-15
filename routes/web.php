@@ -27,6 +27,8 @@ Route::middleware(['guest:web'])->group(function () {
 
 Route::middleware(['auth:web'])->group(function () {
     Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
+    Route::get('/auth/profile', [AuthController::class, 'profile'])->name('auth.profile');
+    Route::put('/auth/profile', [AuthController::class, 'updateProfile'])->name('auth.update.profile');
 
     Route::prefix('forms')->group(function () {
         Route::get('/', [FormController::class, 'index'])->name('forms.index');
