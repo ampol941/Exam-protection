@@ -14,11 +14,10 @@ import {
 } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
 import { router, useForm, usePage } from '@inertiajs/react';
+import { UAParser } from 'ua-parser-js';
+import { submitExam, startExam, cheat } from '@/actions/App/Http/Controllers/ExamController';
 
-import { submitExam,startExam, cheat } from '@/actions/App/Http/Controllers/ExamController';
-
-export default function Show({ exam, questions,questions_count }) {
-    console.log(exam)
+export default function Show({ exam, questions, questions_count }) {
     const { auth } = usePage().props;
     const { errors } = usePage().props;
     // ---------- Exam UI State ----------
@@ -29,7 +28,8 @@ export default function Show({ exam, questions,questions_count }) {
     const { data, setData, post } = useForm({
         answers: {},   // final submit only
     });
-
+    const parser = new UAParser();
+    const result = parser.getResult();
     // ---------- Auto Save State ----------
     const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
     const answersRef = useRef({});     // always latest value (fix stale state)
@@ -65,7 +65,7 @@ export default function Show({ exam, questions,questions_count }) {
     };
     useEffect(() => {
         const restored = {};
-        if(!questions || questions?.length === 0) return
+        if (!questions || questions?.length === 0) return
         questions.forEach(q => {
             if (q.answer_choice) {
                 restored[q.id] = q.answer_choice;
@@ -112,7 +112,7 @@ export default function Show({ exam, questions,questions_count }) {
     }, [cheatPause]);
 
     useEffect(() => {
-        if (!show) return; // 🔥 ยังไม่เริ่มสอบ → ไม่ต้องเริ่ม anti-cheat
+        if (!show) return;
 
         const onFull = () => !document.fullscreenElement && reportCheat("exit_fullscreen");
         const onTab = () => document.visibilityState === "hidden" && reportCheat("tab_switch");
@@ -136,13 +136,23 @@ export default function Show({ exam, questions,questions_count }) {
         document.addEventListener("cut", preventDefaultAction);
         document.addEventListener("paste", preventDefaultAction);
         document.addEventListener("dragstart", preventDefaultAction);
+        const onResize = () => {
+            if (result.device.type == "tablet" && screen.width / window.innerWidth <= 0.7) {
+                reportCheat("screen_resize_split");
+            }
+
+            if (result.device.type == "mobile" && screen.height / window.innerHeight <= 0.5) {
+                reportCheat("screen_resize_split");
+            }
+        };
+        window.addEventListener("resize", onResize);
 
         return () => {
             document.removeEventListener("visibilitychange", onTab);
             document.removeEventListener("fullscreenchange", onFull);
             document.removeEventListener("keydown", blockDevtools);
             document.removeEventListener("contextmenu", handleContextMenu);
-
+            window.removeEventListener("resize", onResize);
             document.removeEventListener("selectstart", preventDefaultAction);
             document.removeEventListener("copy", preventDefaultAction);
             document.removeEventListener("cut", preventDefaultAction);
@@ -150,15 +160,17 @@ export default function Show({ exam, questions,questions_count }) {
             document.removeEventListener("dragstart", preventDefaultAction);
         };
 
-    }, [show]); // 🔥 listen เฉพาะหลังเริ่มสอบ
+    }, [show]);
 
     // -------------------------------------------------------------
     // UI
     // -------------------------------------------------------------
     return (
-        <Box sx={{ background: '#f6f6f6', minHeight: '100vh', pb: 10 , userSelect: "none",
+        <Box sx={{
+            background: '#f6f6f6', minHeight: '100vh', pb: 10, userSelect: "none",
             WebkitUserSelect: "none",
-            WebkitTouchCallout: "none" }}>
+            WebkitTouchCallout: "none"
+        }}>
             {/* Header */}
             <Paper sx={{
                 p: 4, m: 2, borderRadius: '12px', position: 'relative',
@@ -226,6 +238,7 @@ export default function Show({ exam, questions,questions_count }) {
                         <ul style={{ marginTop: 8, color: "#5f6368", lineHeight: 1.7 }}>
                             <li>ห้ามสลับแท็บ / เปิดหน้าต่างใหม่</li>
                             <li>ห้ามปิดโหมดเต็มจอ</li>
+                            <li>ห้ามแบ่งหน้าจอ</li>
                             <li>ห้ามเปิด Developer Tools</li>
                             <li>ห้ามคัดลอกข้อความ</li>
                             <li>ห้ามแคปหน้าจอ</li>

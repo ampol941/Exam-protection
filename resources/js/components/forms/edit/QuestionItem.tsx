@@ -74,46 +74,39 @@ export default function QuestionItem({ qIndex, question, form }) {
                         label="คะแนน"
                         type="number"
                         sx={{ mt: 2, mb: 2 }}
-                        value={Number(question.point).toFixed(1)}
+                        value={question.point}
                         onChange={(e) => update("point", e.target.value)}
-                        onBlur={(e) => {
-                            const value = parseFloat(e.target.value);
-
-                            if (!isNaN(value)) {
-                                update("point", value.toFixed(1));  // บังคับทศนิยม 1 ตำแหน่ง
-                            } else {
-                                update("point", ""); // ถ้าเป็นค่าว่าง
-                            }
+                        inputProps={{
+                            step: "0.1",
+                            min: "0"
                         }}
                         error={!!form.errors?.[`questions.${qIndex}.point`]}
                         helperText={form.errors?.[`questions.${qIndex}.point`]}
-                        inputProps={{
-                            step: "0.1"
-                        }}
+
                     />
 
 
 
                     <>
-                            {question.choices.map((choice, ci) => (
-                                <ChoiceItem
-                                    sx={{ mt: 1}}
-                                    key={choice.id ?? `new-${ci}`}
-                                    form={form}
-                                    qIndex={qIndex}
-                                    cIndex={ci}
-                                    choice={choice}
-                                />
-                            ))}
-                            {form.errors?.[`questions.${qIndex}.choices`] && (
-                                <Typography sx={{ color: "red", mt: 1, fontSize: 13 }}>
-                                    {form.errors[`questions.${qIndex}.choices`]}
-                                </Typography>
-                            )}
-                            <Button sx={{ mt: 1 }} onClick={addChoice}>
-                                เพิ่มตัวเลือก
-                            </Button>
-                        </>
+                        {question.choices.map((choice, ci) => (
+                            <ChoiceItem
+                                sx={{ mt: 1 }}
+                                key={choice.id ?? `new-${ci}`}
+                                form={form}
+                                qIndex={qIndex}
+                                cIndex={ci}
+                                choice={choice}
+                            />
+                        ))}
+                        {form.errors?.[`questions.${qIndex}.choices`] && (
+                            <Typography sx={{ color: "red", mt: 1, fontSize: 13 }}>
+                                {form.errors[`questions.${qIndex}.choices`]}
+                            </Typography>
+                        )}
+                        <Button sx={{ mt: 1 }} onClick={addChoice}>
+                            เพิ่มตัวเลือก
+                        </Button>
+                    </>
 
                     {/*<FormControlLabel*/}
                     {/*    control={*/}

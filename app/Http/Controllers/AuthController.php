@@ -6,6 +6,9 @@ use Illuminate\Http\Request;
 use Inertia\Inertia;
 use App\Models\User;
 use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
+
 class AuthController extends Controller
 {
     public function login(Request $request) {
@@ -57,5 +60,26 @@ class AuthController extends Controller
         return back()->with('success', 'อัปเดตข้อมูลเรียบร้อย');
     }
 
+    public function changePassword(Request $request)
+        {
+            $user = $request->user();
+
+            $validated = $request->validate([
+                'current_password' => ['required', 'string'],
+                'password' => ['required', 'string', 'min:8', 'confirmed'],
+            ]);
+
+            if (! Hash::check($validated['current_password'], $user->password)) {
+                throw ValidationException::withMessages([
+                    'current_password' => ['รหัสผ่านปัจจุบันไม่ถูกต้อง'],
+                ]);
+            }
+
+            $user->update([
+                'password' => Hash::make($validated['password']),
+            ]);
+
+            return back()->with('success', 'เปลี่ยนรหัสผ่านเรียบร้อยแล้ว');
+        }
 
 }

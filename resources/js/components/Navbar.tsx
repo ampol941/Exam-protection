@@ -22,6 +22,7 @@ import {
     DialogContent,
     DialogActions
 } from "@mui/material";
+import { profile } from "@/routes/auth/update";
 
 export default function Navbar() {
     const [open, setOpen] = useState(false);
@@ -104,16 +105,18 @@ export default function Navbar() {
 
                         {/* Ultra minimal user info */}
                         {user && (
-                            <Box sx={{ display: "flex", alignItems: "center", ml: 2, gap: 1 }}>
-                                <Box sx={{ textAlign: "right", lineHeight: 1.2 }}>
-                                    <Typography sx={{ fontWeight: 600, fontSize: "0.95rem" }}>
-                                        {user.name}
-                                    </Typography>
-                                    <Typography sx={{ fontSize: "0.8rem", color: "gray" }}>
-                                        {user.email}
-                                    </Typography>
-                                </Box>
 
+                            <Box sx={{ display: "flex", alignItems: "center", ml: 2, gap: 1 }}>
+                                <Link href={profile().url}>
+                                    <Box sx={{ textAlign: "right", lineHeight: 1.2 }}>
+                                        <Typography sx={{ fontWeight: 600, fontSize: "0.95rem" }}>
+                                            {user.name}
+                                        </Typography>
+                                        <Typography sx={{ fontSize: "0.8rem", color: "gray" }}>
+                                            {user.email}
+                                        </Typography>
+                                    </Box>
+                                </Link>
                                 <IconButton
                                     onClick={() => setConfirmOpen(true)}
                                     sx={{ color: "#777", "&:hover": { color: "#d32f2f" } }}
@@ -122,6 +125,7 @@ export default function Navbar() {
                                 </IconButton>
 
                             </Box>
+
                         )}
                     </Box>
 
@@ -133,19 +137,23 @@ export default function Navbar() {
                         <MenuIcon sx={{ fontSize: 30 }} />
                     </IconButton>
                 </Toolbar>
-            </AppBar>
+            </AppBar >
 
             {/* Mobile Drawer */}
-            <Drawer anchor="left" open={open} onClose={() => setOpen(false)}>
+            < Drawer anchor="left" open={open} onClose={() => setOpen(false)
+            }>
                 <Box sx={{ width: 240 }}>
                     <List>
                         {user && (
-                            <Box sx={{ p: 2, pb: 1 }}>
-                                <Typography sx={{ fontWeight: 700 }}>{user.name}</Typography>
-                                <Typography sx={{ color: "gray", fontSize: "0.85rem" }}>
-                                    {user.email}
-                                </Typography>
-                            </Box>
+                            <Link href={profile().url}>
+                                <Box sx={{ p: 2, pb: 1 }}>
+                                    <Typography sx={{ fontWeight: 700 }}>{user.name}</Typography>
+                                    <Typography sx={{ color: "gray", fontSize: "0.85rem" }}>
+                                        {user.email}
+                                    </Typography>
+                                </Box>
+                            </Link>
+
                         )}
 
                         {menuItems.map((item) => (
@@ -172,7 +180,7 @@ export default function Navbar() {
                         )}
                     </List>
                 </Box>
-            </Drawer>
+            </Drawer >
             <Dialog open={confirmOpen} onClose={() => setConfirmOpen(false)}>
                 <DialogTitle>ยืนยันการออกจากระบบ</DialogTitle>
 

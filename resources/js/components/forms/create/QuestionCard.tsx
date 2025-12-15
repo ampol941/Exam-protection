@@ -6,17 +6,17 @@ import DeleteIcon from "@mui/icons-material/Delete";
 import AddIcon from "@mui/icons-material/Add";
 
 export default function QuestionCard({
-                                         q,
-                                         qi,
-                                         provided,
-                                         updateQuestion,
-                                         deleteQuestion,
-                                         addChoice,
-                                         form,
-                                         updateChoice,
-                                         deleteChoice,
-                                         setCorrectChoice,
-                                     }) {
+    q,
+    qi,
+    provided,
+    updateQuestion,
+    deleteQuestion,
+    addChoice,
+    form,
+    updateChoice,
+    deleteChoice,
+    setCorrectChoice,
+}) {
     return (
         <Paper
             ref={provided.innerRef}
@@ -60,15 +60,23 @@ export default function QuestionCard({
                 }
             />
 
+
             <TextField
                 label="คะแนน"
                 fullWidth
                 variant="standard"
+                type="number"
                 sx={{ mt: 2 }}
-                value={Number(q.point).toFixed(1)}
+                value={q.point}
                 onChange={(e) =>
                     updateQuestion(qi, "point", e.target.value)
                 }
+                error={!!form.errors?.[`questions.${qi}.point`]}
+                helperText={form.errors?.[`questions.${qi}.point`]}
+                inputProps={{
+                    step: "0.1",
+                    min: "0"
+                }}
             />
 
             {q.type === "multiple_choice" && (

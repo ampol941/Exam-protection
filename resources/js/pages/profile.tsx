@@ -13,7 +13,8 @@ import {
     Box
 } from "@mui/material";
 import { useState } from "react";
-// import { updateProfile } from '@/actions/App/Http/Controllers/AuthController';
+import { updateProfile } from "@/actions/App/Http/Controllers/AuthController";
+import { changePassword } from "@/actions/App/Http/Controllers/AuthController";
 export default function Profile() {
     const { auth } = usePage().props;
     const user = auth.user;
@@ -35,15 +36,17 @@ export default function Profile() {
 
     const submitProfile = (e) => {
         e.preventDefault();
-        // profileForm.put(updateProfile());
+        profileForm.put(updateProfile().url);
     };
 
     const submitPassword = (e) => {
         e.preventDefault();
-        // passwordForm.put(route("profile.password.update"), {
-        //     onSuccess: () => passwordForm.reset(),
-        // });
+
+        passwordForm.put(changePassword().url, {
+            onSuccess: () => passwordForm.reset(),
+        });
     };
+
 
     return (
         <AuthLayout>

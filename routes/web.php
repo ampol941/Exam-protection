@@ -25,11 +25,16 @@ Route::middleware(['guest:web'])->group(function () {
     });
 });
 
+Route::get('split', function () {
+    return Inertia::render('split');
+});
+
 Route::middleware(['auth:web'])->group(function () {
     Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
     Route::get('/auth/profile', [AuthController::class, 'profile'])->name('auth.profile');
     Route::put('/auth/profile', [AuthController::class, 'updateProfile'])->name('auth.update.profile');
-
+    Route::put('/auth/change-password', [AuthController::class, 'changePassword'])->name('auth.change.password');
+    
     Route::prefix('forms')->group(function () {
         Route::get('/', [FormController::class, 'index'])->name('forms.index');
         Route::post('/', [FormController::class, 'store'])->name('forms.store');
