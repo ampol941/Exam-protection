@@ -349,6 +349,14 @@ class ExamController extends Controller
         return redirect()->back()->with('success', 'อนุญาตให้สอบต่อสำเร็จ');
     }
 
+        public function kick(ExamSession $exam, ExamParticipant $participant)
+    {
+
+       $participant->delete();
+    
+        return redirect()->back()->with('success', 'เตะผู้เข้าร่วมสำเร็จ');
+    }
+
     public function banCheat(ExamSession $exam, ExamParticipant $participant)
     {
         $participant->update(['status' => 'banned']);
@@ -457,6 +465,7 @@ if ($missingOrders->isNotEmpty()) {
 }
 
 
+  
 
 
     public function export(ExamSession $exam) {

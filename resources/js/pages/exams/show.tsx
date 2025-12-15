@@ -112,8 +112,9 @@ export default function Show({ exam, questions, questions_count }) {
     }, [cheatPause]);
 
     useEffect(() => {
+        console.log('test')
         if (!show) return;
-
+        console.log('show')
         const onFull = () => !document.fullscreenElement && reportCheat("exit_fullscreen");
         const onTab = () => document.visibilityState === "hidden" && reportCheat("tab_switch");
 
@@ -122,6 +123,21 @@ export default function Show({ exam, questions, questions_count }) {
                 e.preventDefault();
             }
         };
+
+        const onResize = () => {
+
+            const widthRatio = window.innerWidth / screen.width;
+            const heightRatio = window.innerHeight / screen.height;
+            if (result.device.type == "tablet" && widthRatio <= 0.7) {
+                console.log('cheat')
+                reportCheat("screen_resize_split");
+            }
+            if (result.device.type == "mobile" && heightRatio <= 0.5) {
+                console.log('cheat')
+                reportCheat("screen_resize_split");
+            }
+        };
+        onResize();
 
         const preventDefaultAction = (e) => e.preventDefault();
         const handleContextMenu = (e) => e.preventDefault();
@@ -136,15 +152,6 @@ export default function Show({ exam, questions, questions_count }) {
         document.addEventListener("cut", preventDefaultAction);
         document.addEventListener("paste", preventDefaultAction);
         document.addEventListener("dragstart", preventDefaultAction);
-        const onResize = () => {
-            if (result.device.type == "tablet" && screen.width / window.innerWidth <= 0.7) {
-                reportCheat("screen_resize_split");
-            }
-
-            if (result.device.type == "mobile" && screen.height / window.innerHeight <= 0.5) {
-                reportCheat("screen_resize_split");
-            }
-        };
         window.addEventListener("resize", onResize);
 
         return () => {

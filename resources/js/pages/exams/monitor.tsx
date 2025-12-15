@@ -28,6 +28,9 @@ import {
     PlayCircle,
     Report,
     Monitor as MonitorIcon,
+    Delete,
+    Remove,
+    RemoveCircle,
 } from "@mui/icons-material";
 
 import Echo from "@/lib/echo";
@@ -37,12 +40,18 @@ import { ExamStatsCard } from '@/components/exams/ExamStatsCard';
 import { allowCheat } from '@/actions/App/Http/Controllers/ExamController';
 import { banCheat } from '@/actions/App/Http/Controllers/ExamController';
 import { exportMethod } from "@/actions/App/Http/Controllers/ExamController";
+import { kick } from "@/actions/App/Http/Controllers/ExamController";
 export default function Monitor({ exam, participants }) {
     console.log(exam);
     const [rows, setRows] = useState(participants);
     const [cheatModalOpen, setCheatModalOpen] = useState(false);
     const [cheatHistory, setCheatHistory] = useState([]);
     const [selectedStudent, setSelectedStudent] = useState(null);
+    const [confirmOpen, setConfirmOpen] = useState(false);
+    const [confirmAction, setConfirmAction] = useState<null | {
+        type: "kick" | "allow" | "block";
+        student: any;
+    }>(null);
 
     function openCheatHistory(row) {
         router.get(
@@ -90,15 +99,47 @@ export default function Monitor({ exam, participants }) {
                 alert(`⚠ ตรวจพบการโกง: ${e.student.name}`);
             });
     }, []);
-
-    function approveContinue(id) {
-        router.post(allowCheat([exam.id, id]).url);
-
+    function openConfirm(type, student) {
+        setConfirmAction({ type, student });
+        setConfirmOpen(true);
     }
 
-    function block(id) {
-        router.post(banCheat([exam.id,id]).url);
+    function closeConfirm() {
+        setConfirmOpen(false);
+        setConfirmAction(null);
     }
+
+    function handleConfirm() {
+        if (!confirmAction) return;
+
+        const { type, student } = confirmAction;
+
+        if (type === "kick") {
+            router.post(
+                kick([exam.id, student.id]).url,
+                {},
+                {
+                    preserveScroll: true,
+                    onSuccess: () => {
+                        // 🔥 ลบผู้เข้าสอบออกจาก client ทันที
+                        setRows(prev => prev.filter(r => r.id !== student.id));
+                    },
+                }
+            );
+        }
+
+
+        if (type === "allow") {
+            router.post(allowCheat([exam.id, student.id]).url);
+        }
+
+        if (type === "block") {
+            router.post(banCheat([exam.id, student.id]).url);
+        }
+
+        closeConfirm();
+    }
+
 
     // -----------------------------------------------------
     // DATA GRID COLUMNS
@@ -229,25 +270,43 @@ export default function Monitor({ exam, participants }) {
             width: 250,
             sortable: false,
             renderCell: ({ row }) => {
-                if (row.status !== "paused") return "—";
+                if (row.status !== "paused") return (
+                    <Button
+                        size="small"
+                        variant="contained"
+                        color="error"
+                        startIcon={<RemoveCircle />}
+                        onClick={() => openConfirm("kick", row)}
+                    >
+                        เตะ
+                    </Button>
+                )
 
                 return (
                     <Stack direction="row" spacing={1}>
                         <Button
                             size="small"
                             variant="contained"
-                            color="success"
-                            startIcon={<PlayCircle />}
-                            onClick={() => approveContinue(row.id)}
+                            color="error"
+                            startIcon={<RemoveCircle />}
+                            onClick={() => openConfirm("kick", row)}
                         >
-                            อนุญาต
+                            เตะ
                         </Button>
                         <Button
                             size="small"
-                            variant="contained"
-                            color="error"
-                            startIcon={<HighlightOff />}
-                            onClick={() => block(row.id)}
+                            variant="outlined"
+                            color="success"
+                            onClick={() => openConfirm("allow", row)}
+                        >
+                            อนุญาต
+                        </Button>
+
+                        <Button
+                            size="small"
+                            variant="outlined"
+                            color="warning"
+                            onClick={() => openConfirm("block", row)}
                         >
                             บล็อก
                         </Button>
@@ -403,6 +462,39 @@ export default function Monitor({ exam, participants }) {
                     </DialogContent>
                 </Dialog>
             </Paper>
+            <Dialog open={confirmOpen} onClose={closeConfirm} maxWidth="xs" fullWidth>
+                <DialogTitle>
+                    ยืนยันการดำเนินการ
+                </DialogTitle>
+
+                <DialogContent>
+                    <Typography>
+                        {confirmAction?.type === "kick" && (
+                            <>คุณต้องการ <b>เตะ</b> ผู้เข้าสอบ <b>{confirmAction.student.name}</b> ออกจากการสอบใช่หรือไม่?</>
+                        )}
+                        {confirmAction?.type === "allow" && (
+                            <>อนุญาตให้ <b>{confirmAction.student.name}</b> กลับเข้าสอบต่อ?</>
+                        )}
+                        {confirmAction?.type === "block" && (
+                            <>คุณต้องการ <b>บล็อก</b> ผู้เข้าสอบ <b>{confirmAction.student.name}</b> ใช่หรือไม่?</>
+                        )}
+                    </Typography>
+                </DialogContent>
+
+                <Stack direction="row" spacing={2} sx={{ p: 2, justifyContent: "flex-end" }}>
+                    <Button onClick={closeConfirm}>
+                        ยกเลิก
+                    </Button>
+                    <Button
+                        variant="contained"
+                        color={confirmAction?.type === "kick" || confirmAction?.type === "block" ? "error" : "success"}
+                        onClick={handleConfirm}
+                    >
+                        ยืนยัน
+                    </Button>
+                </Stack>
+            </Dialog>
+
         </AuthLayout>
     );
 }

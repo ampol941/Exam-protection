@@ -59,6 +59,8 @@ Route::prefix('exams')->group(function () {
     Route::post('/{exam}/autosave', [ExamController::class, 'autosave'])->name('exams.autosave');
     Route::post('/{exam}/cheat', [ExamController::class, 'cheat'])->name('exams.cheat');
 
+    Route::post('/{exam}/kick/{participant}', [ExamController::class, 'kick'])->name('exams.kick');
+
     Route::post('/{exam}/submit', [ExamController::class, 'submitExam'])->name('exams.submit');
     Route::get('/{exam}/result', [ExamController::class, 'showResult'])->name('exams.result');
 

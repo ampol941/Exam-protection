@@ -27,5 +27,6 @@ export default defineConfig({
     ],
     esbuild: {
         jsx: 'automatic',
+        drop: ["console", "debugger"],
     },
 });
