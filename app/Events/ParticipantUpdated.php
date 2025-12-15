@@ -21,6 +21,12 @@ class ParticipantUpdated implements ShouldBroadcast
     {
         $this->examId = $examId;
         $this->participant = $participant;
+
+        $json = json_encode($participant);
+        $sizeKB = strlen($json) / 1024;
+
+        Logger("Broadcast ParticipantUpdated payload size: {$sizeKB} KB");
+        Logger("Payload content: " . substr($json, 0, 5000));
     }
 
     public function broadcastOn()

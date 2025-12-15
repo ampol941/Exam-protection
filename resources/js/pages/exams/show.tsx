@@ -89,7 +89,9 @@ export default function Show({ exam, questions,questions_count }) {
     // ---------- Submit ----------
     const handleSubmit = () => {
         setData("answers", answersRef.current);
-        post(submitExam(exam.id).url);
+        post(submitExam(exam.id).url, {
+            preserveScroll: true,
+        });
     };
 
     // ---------- Cheat Detection ----------

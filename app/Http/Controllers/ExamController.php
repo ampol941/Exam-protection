@@ -380,52 +380,82 @@ class ExamController extends Controller
     }
 
 
-    public function submitExam(Request $request, ExamSession $exam)
-    {
-        $this->ensureAuthenticated();
-        $participant = $this->student();
-        if($participant->status == 'banned'){
-            return redirect()->back()->withErrors('Banned');
-        }
-        // ตรวจว่าตอบครบทุกข้อหรือยัง
-        $totalQuestions = $exam->form->questions()->count();
+  public function submitExam(Request $request, ExamSession $exam)
+{
+    $this->ensureAuthenticated();
+    $participant = $this->student();
 
-        $answered = $participant->questions()
-            ->whereNotNull('question_choice_id')
-            ->count();
-
-        if ($answered < $totalQuestions) {
-            return back()->withErrors([
-                'exam' => 'กรุณาตอบให้ครบทุกข้อก่อนส่งคำตอบ'
-            ]);
-        }
-
-        // Mark finished
-        $participant->update(['status' => 'finished', 'finished_at' => now()]);
-
-        // Calculate score
-        $score = $this->calculateScore($participant);
-        $participant->update(['score' => $score['score']]);
-
-        // Reload + enrich data
-        $updatedParticipant = $participant->load([
-            'questions.question.choices',
-        ])->loadCount([
-            'cheats as cheat_count',
-            'questions as answered_count' => fn ($q) =>
-            $q->whereNotNull('question_choice_id'),
-        ]);
-
-        // Add calculated values dynamically
-        $calc = $this->calculateScore($updatedParticipant);
-        $updatedParticipant->correct = $calc['correct'];
-        $updatedParticipant->wrong   = $calc['wrong'];
-        $updatedParticipant->save();
-        // Send real-time update
-        event(new ParticipantUpdated($exam->id, $updatedParticipant));
-
-        return redirect()->route('exams.result', $exam);
+    if ($participant->status == 'banned') {
+        return back()->withErrors('Banned');
     }
+
+    // ตรวจว่าตอบครบ
+// 1. คำถามทั้งหมดใน Form (ตาม order จริง)
+$totalQuestions = $exam->form->questions()->pluck('id');
+
+// 2. ข้อที่ผู้เข้าสอบตอบแล้ว
+$answered = $participant->questions()
+    ->whereNotNull('question_choice_id')
+    ->pluck('question_id');
+
+// 3. หาข้อที่ยังไม่ตอบ (ได้เป็น question_id)
+$missing = $totalQuestions->diff($answered);
+
+// 4. แปลงเป็น question_order ของผู้เข้าสอบ
+$missingOrders = $participant->questions()
+    ->whereIn('question_id', $missing)
+    ->pluck('order')
+    ->sort()
+    ->values(); // เช่น [2, 5, 7]
+
+if ($missingOrders->isNotEmpty()) {
+    return back()->withErrors([
+        'exam' => 'กรุณาตอบให้ครบทุกข้อ ข้อที่ยังไม่ตอบ: ' . $missingOrders->implode(', ')
+    ]);
+}
+
+
+
+    // สถานะเสร็จ
+    $participant->update([
+        'status' => 'finished',
+        'finished_at' => now(),
+    ]);
+
+    // คำนวณคะแนนทีเดียว
+    $calc = $this->calculateScore($participant);
+
+    $participant->update([
+        'score' => $calc['score'],
+    ]);
+
+    // นับข้อมูลเบา ๆ สำหรับ Monitor เท่านั้น
+    $answeredCount = $participant->questions()
+        ->whereNotNull('question_choice_id')
+        ->count();
+
+    $cheatCount = $participant->cheats()->count();
+
+    // เตรียม payload ที่ “เบามาก”
+    $payload = [
+        'id'             => $participant->id,
+        'number'         => $participant->number,
+        'name'           => $participant->name,
+        'room'           => $participant->room,
+        'status'         => 'finished',
+        'score'          => $calc['score'],
+        'correct'        => $calc['correct'],
+        'wrong'          => $calc['wrong'],
+        'answered_count' => $answeredCount,
+        'cheat_count'    => $cheatCount,
+    ];
+
+    // ส่ง event ด้วย payload เล็ก ๆ
+    event(new ParticipantUpdated($exam->id, $payload));
+
+    return redirect()->route('exams.result', $exam);
+}
+
 
 
 
@@ -436,10 +466,10 @@ class ExamController extends Controller
 
         $statusMap = [
             'not_started' => 'ยังไม่เริ่ม',
-            'started'     => 'กำลังทำ',
-            'paused'      => 'พัก',
-            'banned'      => 'ระงับ',
-            'finished'    => 'ทำเสร็จแล้ว',
+            'started'     => 'อยู่ระหว่างการทำ',
+            'paused'      => 'อยู่ระหว่างการตรวจสอบ',
+            'banned'      => 'ระงับการสอบ',
+            'finished'    => 'เสร็จสิ้น',
         ];
 
 

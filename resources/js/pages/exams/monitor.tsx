@@ -31,12 +31,12 @@ import {
 } from "@mui/icons-material";
 
 import Echo from "@/lib/echo";
-import { router } from "@inertiajs/react";
+import { Link, router } from "@inertiajs/react";
 import AuthLayout from '@/layouts/AuthLayout';
 import { ExamStatsCard } from '@/components/exams/ExamStatsCard';
 import { allowCheat } from '@/actions/App/Http/Controllers/ExamController';
 import { banCheat } from '@/actions/App/Http/Controllers/ExamController';
-
+import { exportMethod } from "@/actions/App/Http/Controllers/ExamController";
 export default function Monitor({ exam, participants }) {
     console.log(exam);
     const [rows, setRows] = useState(participants);
@@ -64,24 +64,26 @@ export default function Monitor({ exam, participants }) {
 
 
     const stats = {
-      wrongMost: { question: "ข้อ 5", percent: 62 },
-      statusCount: { started: 20, paused: 2, finished: 15, not_started: 10 },
-      scoreAvg: 68,
-      scoreMax: 95,
-      scoreMin: 12,
-      progressAvg: 54,
+        wrongMost: { question: "ข้อ 5", percent: 62 },
+        statusCount: { started: 20, paused: 2, finished: 15, not_started: 10 },
+        scoreAvg: 68,
+        scoreMax: 95,
+        scoreMin: 12,
+        progressAvg: 54,
     }
 
     // --- Realtime update ---
     useEffect(() => {
         Echo.private(`exam.${exam.id}`)
             .listen(".ParticipantUpdated", (e) => {
-                console.log(e);
+                const p = e.participant;
+
                 setRows(prev => {
-                    const exists = prev.find(s => s.id === e.participant.id);
+                    const exists = prev.find(s => s.id === p.id);
+
                     return exists
-                        ? prev.map(s => (s.id === e.participant.id ? e.participant : s))
-                        : [...prev, e.participant];
+                        ? prev.map(s => s.id === p.id ? { ...s, ...p } : s)
+                        : [...prev, p];
                 });
             })
             .listen("ParticipantCheated", (e) => {
@@ -283,6 +285,12 @@ export default function Monitor({ exam, participants }) {
                             {exam.form.title} ({exam.title})
                         </Typography>
                     </Box>
+                    <a href={exportMethod(exam.id).url}>
+                        <Button variant="contained">
+                            ส่งออกเป็นไฟล์ Excel
+                        </Button>
+                    </a>
+
                 </Stack>
             </Card>
             {/*<Stack direction="row" spacing={2} sx={{ mb: 3, flexWrap: "wrap" }}>*/}
