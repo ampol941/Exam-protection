@@ -298,14 +298,18 @@ class ExamController extends Controller
     }
 
 
-    public function monitor(ExamSession $exam)
+    public function monitor(Request $request, ExamSession $exam)
     {
+          $perPage = $request->input('perPage', 25); // default 25
+         $page = $request->input('page', 1);
+
         $participants = $exam->participants()
             ->withCount([
                 'questions as answered_count' => fn($q) => $q->whereNotNull('question_choice_id'),
                 'cheats as cheat_count',
             ])
-            ->get();
+            ->paginate($perPage, ['*'], 'page', $page);
+
 
         return Inertia::render('exams/monitor', [
             'exam' => $exam->load(['form' => fn ($q) => $q->withCount('questions')]),

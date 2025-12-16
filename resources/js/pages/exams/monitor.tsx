@@ -53,6 +53,11 @@ export default function Monitor({ exam, participants }) {
         student: any;
     }>(null);
 
+    const [paginationModel, setPaginationModel] = useState({
+        page: (participants?.current_page || 1) - 1,
+        pageSize: participants?.per_page || 25,
+    });
+
     function openCheatHistory(row) {
         router.get(
             `/exams/${exam.id}/cheat-history/${row.id}`,
@@ -406,15 +411,38 @@ export default function Monitor({ exam, participants }) {
                             return `${from}–${to} จาก ${count !== -1 ? count : estimatedLabel}`;
                         },
                     }}
-
-                    rows={rows}
+                    rows={rows.data}
+                    rowCount={rows.total}
                     columns={columns}
                     getRowId={(r) => r.id}
-                    pageSizeOptions={[25, 50, 100]}
-                    initialState={{
-                        pagination: { paginationModel: { pageSize: 25 } },
+
+                    // 🔥 ใช้ paginationModel แทน
+                    paginationModel={paginationModel}
+                    onPaginationModelChange={(newModel) => {
+                        setPaginationModel(newModel);
+
+                        // ส่ง request ไปที่ backend
+                        router.get(
+                            `/exams/${exam.id}/monitor`,
+                            {
+                                page: newModel.page + 1,
+                                perPage: newModel.pageSize
+                            },
+                            {
+                                preserveState: true,
+                                preserveScroll: true,
+                                replace: true,
+                                onSuccess: (page) => {
+                                    setRows(page.props.participants);
+                                }
+                            }
+                        );
                     }}
+
+                    pageSizeOptions={[25, 50, 100]}
+                    paginationMode="server"
                     disableRowSelectionOnClick
+
                     sx={{
                         border: "none",
                         ".MuiDataGrid-columnHeaders": {
@@ -429,6 +457,7 @@ export default function Monitor({ exam, participants }) {
                         },
                     }}
                 />
+
                 <Button />
 
                 <Dialog
