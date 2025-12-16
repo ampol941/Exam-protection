@@ -5,7 +5,7 @@ use App\Http\Controllers\FormController;
 use App\Http\Controllers\ExamController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
-
+use App\Http\Middleware\EnsureExamStudent;
 Route::get('/', function () {
     if (auth()->check()) {
         return redirect()->route('forms.index');
@@ -49,21 +49,21 @@ Route::middleware(['auth:web'])->group(function () {
 
 
 Route::prefix('exams')->group(function () {
-
+    Route::middleware(EnsureExamStudent::class)->group(function () {
+        Route::get('/{exam}', [ExamController::class, 'showExam'])->name('exams.show');
+        Route::post('/{exam}/start', [ExamController::class, 'startExam'])->name('exams.start');
+        Route::post('/{exam}/autosave', [ExamController::class, 'autosave'])->name('exams.autosave');
+        Route::post('/{exam}/cheat', [ExamController::class, 'cheat'])->name('exams.cheat');
+        Route::get('/{exam}/result', [ExamController::class, 'showResult'])->name('exams.result');
+        Route::post('/{exam}/submit', [ExamController::class, 'submitExam'])->name('exams.submit');
+    });
     Route::get('/{exam}/join', [ExamController::class, 'showJoin'])->name('exams.join');
     Route::post('/{exam}/join', [ExamController::class, 'storeJoin'])->name('exams.join.store');
-
-    Route::get('/{exam}', [ExamController::class, 'showExam'])->name('exams.show');
-    Route::post('/{exam}/start', [ExamController::class, 'startExam'])->name('exams.start');
-
-    Route::post('/{exam}/autosave', [ExamController::class, 'autosave'])->name('exams.autosave');
-    Route::post('/{exam}/cheat', [ExamController::class, 'cheat'])->name('exams.cheat');
-
+  
     Route::post('/{exam}/kick/{participant}', [ExamController::class, 'kick'])->name('exams.kick');
 
-    Route::post('/{exam}/submit', [ExamController::class, 'submitExam'])->name('exams.submit');
-    Route::get('/{exam}/result', [ExamController::class, 'showResult'])->name('exams.result');
-
+    
+    
     Route::post('/{exam}/open', [ExamController::class, 'openExam'])->name('exams.open');
     Route::post('/{exam}/close', [ExamController::class, 'closeExam'])->name('exams.close');
 

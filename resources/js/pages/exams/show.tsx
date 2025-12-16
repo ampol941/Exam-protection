@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from 'react';
 import { router, useForm, usePage } from '@inertiajs/react';
 import { UAParser } from 'ua-parser-js';
 import { submitExam, startExam, cheat } from '@/actions/App/Http/Controllers/ExamController';
+import ExamTimer from '@/components/exams/Timer';
 
 export default function Show({ exam, questions, questions_count }) {
     const { auth } = usePage().props;
@@ -23,6 +24,42 @@ export default function Show({ exam, questions, questions_count }) {
     // ---------- Exam UI State ----------
     const [show, setShow] = useState(false);
     const [cheatPause, setCheatPause] = useState(false);
+
+    const endsAtRef = useRef(
+        new Date(exam.end_date.replace(" ", "T")).getTime()
+    );
+
+    const totalDurationRef = useRef(
+        endsAtRef.current - new Date(exam.start_date.replace(" ", "T")).getTime()
+    );
+
+    const [timeLeft, setTimeLeft] = useState<number | null>(null);
+
+
+    useEffect(() => {
+        if (!show) return;
+
+        // sync ครั้งแรก
+        setTimeLeft(Math.max(0, endsAtRef.current - Date.now()));
+
+        const interval = setInterval(() => {
+            setTimeLeft(prev => {
+                const next = Math.max(0, endsAtRef.current - Date.now());
+                return next;
+            });
+        }, 1000);
+
+        return () => clearInterval(interval);
+    }, [show]);
+
+    const danger =
+        timeLeft !== null &&
+        timeLeft <= totalDurationRef.current * 0.2;
+
+    const hours = timeLeft ? Math.floor(timeLeft / (1000 * 60 * 60)) : 0;
+    const minutes = timeLeft ? Math.floor((timeLeft % (1000 * 60 * 60)) / (1000 * 60)) : 0;
+    const seconds = timeLeft ? Math.floor((timeLeft % (1000 * 60)) / 1000) : 0;
+
 
     // ---------- Form Only Used for Submit ----------
     const { data, setData, post } = useForm({
@@ -219,6 +256,7 @@ export default function Show({ exam, questions, questions_count }) {
             {/* Before Start */}
             {!show && (
                 <Box sx={{ px: { xs: 1.5, sm: 2 } }}>
+
                     <Paper sx={{
                         p: 4, m: 2, borderRadius: 4,
                         boxShadow: "0 4px 10px rgba(0,0,0,0.1)",
@@ -270,6 +308,12 @@ export default function Show({ exam, questions, questions_count }) {
             {/* Exam Body */}
             {show && (
                 <Box sx={{ maxWidth: 700, mx: 'auto', mt: 4, px: 2 }}>
+                    <ExamTimer
+                        hours={hours}
+                        minutes={minutes}
+                        seconds={seconds}
+                        danger={danger}
+                    />
                     {questions.map((q, index) => (
                         <Paper key={q.id} sx={{ p: 4, borderRadius: 4, mb: 3 }}>
                             <Typography variant="h5" fontWeight="bold">
@@ -287,7 +331,7 @@ export default function Show({ exam, questions, questions_count }) {
                                     <FormControlLabel
                                         key={c.id}
                                         value={c.id}
-                                        control={<Radio />}
+                                        control={<Radio disabled={saveStatus === "saving"} />}
                                         label={c.choice_text}
                                     />
                                 ))}

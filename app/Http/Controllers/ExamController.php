@@ -22,13 +22,6 @@ class ExamController extends Controller
         return auth()->guard('student')->user();
     }
 
-    private function ensureAuthenticated()
-    {
-        if (!$this->student()) {
-            abort(403, 'Unauthorized');
-        }
-    }
-
     private function updateAnsweredCount($participant)
     {
         $participant->loadCount([
@@ -147,7 +140,7 @@ class ExamController extends Controller
 
     public function showExam(ExamSession $exam)
     {
-        $this->ensureAuthenticated();
+
         $this->ensureExamOpen($exam);
 
         $participant = $this->student()->loadCount('questions');
@@ -186,8 +179,7 @@ class ExamController extends Controller
 
     public function cheat(Request $request, ExamSession $exam)
     {
-        $this->ensureAuthenticated();
-
+ 
         $validated = $request->validate([
             'type' => 'required|in:tab_switch,exit_fullscreen,screen_resize_split'
         ]);
@@ -217,7 +209,7 @@ class ExamController extends Controller
 
     public function startExam(Request $request, ExamSession $exam)
     {
-        $this->ensureAuthenticated();
+
         $this->ensureExamOpen($exam);
 
         $participant = $this->student();
@@ -255,7 +247,7 @@ class ExamController extends Controller
     }
     public function showResult(ExamSession $exam)
     {
-        $this->ensureAuthenticated();
+
         $participant = $this->student();
 
         if ($participant->status !== 'finished') {
@@ -275,7 +267,7 @@ class ExamController extends Controller
 
     public function autosave(Request $request, ExamSession $exam)
     {
-        $this->ensureAuthenticated();
+
         $participant = $this->student();
 
         if ($participant->status === 'banned') {
@@ -390,7 +382,7 @@ class ExamController extends Controller
 
   public function submitExam(Request $request, ExamSession $exam)
 {
-    $this->ensureAuthenticated();
+
     $participant = $this->student();
 
     if ($participant->status == 'banned') {
