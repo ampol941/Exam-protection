@@ -38,7 +38,7 @@ export default function Edit({ formData, exams }) {
     };
 
     return (
-       <AuthLayout>
+        <AuthLayout>
             <Tabs
                 sx={{ mb: 4 }}
                 value={tabActive}
@@ -48,12 +48,12 @@ export default function Edit({ formData, exams }) {
                 textColor="inherit"
                 variant="fullWidth"
             >
-                <Tab label="แก้ไขฟอร์ม" />
+                <Tab label="แก้ไขแบบทดสอบ" />
                 <Tab label="การจัดสอบ" />
             </Tabs>
 
             {tabActive === 0 && <TabEdit formData={formData} />}
-            {tabActive === 1 && <TabSession id={formData.id} exams={exams} tab={tabActive}/>}
-       </AuthLayout>
+            {tabActive === 1 && <TabSession id={formData.id} exams={exams} tab={tabActive} />}
+        </AuthLayout>
     );
 }

@@ -33,8 +33,8 @@ export default function Navbar() {
     const handleLogout = () => router.post(logout().url);
 
     const menuItems = [
-        { label: "ฟอร์ม", href: "/forms" },
-        { label: "ผู้จัดทำ", href: "/about" },
+        { label: "สร้างแบบทดสอบ", href: "/forms" },
+        // { label: "ผู้จัดทำ", href: "/about" },
     ];
 
     return (

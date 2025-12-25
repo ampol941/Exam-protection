@@ -70,16 +70,16 @@ export default function FormListPage({ forms }) {
                 >
                     <Box>
                         <Typography variant="h5" sx={{ fontWeight: 600 }}>
-                            รายการฟอร์มทั้งหมด
+                            รายการแบบทดสอบทั้งหมด
                         </Typography>
                         <Typography sx={{ color: "text.secondary" }}>
-                            จัดการแบบฟอร์มที่คุณสร้างไว้ทั้งหมดในระบบ
+                            จัดการแบบแบบทดสอบที่คุณสร้างไว้ทั้งหมดในระบบ
                         </Typography>
                     </Box>
 
                     <Link href="/forms/create">
                         <Button variant="contained" sx={{ borderRadius: 2, px: 3 }}>
-                            + เพิ่มฟอร์มใหม่
+                            + เพิ่มแบบทดสอบใหม่
                         </Button>
                     </Link>
                 </Stack>
@@ -101,7 +101,7 @@ export default function FormListPage({ forms }) {
                             fontSize: "1.1rem",
                         }}
                     >
-                        <Typography>ไม่มีฟอร์ม</Typography>
+                        <Typography>ไม่มีแบบทดสอบ</Typography>
                     </Box>
                 )}
                 {loading && (
@@ -152,7 +152,7 @@ export default function FormListPage({ forms }) {
 
             {/* Confirm Delete */}
             <Dialog open={confirmOpen} onClose={() => setConfirmOpen(false)}>
-                <DialogTitle>ลบฟอร์มนี้หรือไม่?</DialogTitle>
+                <DialogTitle>ลบแบบทดสอบนี้หรือไม่?</DialogTitle>
                 <DialogContent>
                     <Typography>การลบไม่สามารถกู้คืนได้</Typography>
                 </DialogContent>

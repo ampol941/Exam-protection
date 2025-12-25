@@ -165,7 +165,7 @@ export default function Show({ exam, questions, questions_count }) {
 
             const widthRatio = window.innerWidth / screen.width;
             const heightRatio = window.innerHeight / screen.height;
-            if (result.device.type == "tablet" && widthRatio <= 0.7) {
+            if (result.device.type == "tablet" && widthRatio <= 0.8) {
                 console.log('cheat')
                 reportCheat("screen_resize_split");
             }

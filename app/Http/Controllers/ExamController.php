@@ -318,6 +318,12 @@ class ExamController extends Controller
             'selectedStudent' => session('selectedStudent'),
         ]);
     }
+    public function destroy(ExamSession $exam)
+    {
+        $exam->delete();
+
+        return back()->with('success', 'ลบรอบสอบเรียบร้อยแล้ว');
+    }
 
     public function allowCheat(ExamSession $exam, ExamParticipant $participant)
     {
@@ -485,7 +491,7 @@ if ($missingOrders->isNotEmpty()) {
 
                     return [
                         'ชื่อ-นามสกุล'       => $p->name,
-                        'เลขที่'     => $p->number,
+                        'รหัสประจำตัวนักเรียน'     => $p->number,
                         'ห้อง'       => $p->room,
                         'คะแนน'      => $p->score,
 

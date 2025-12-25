@@ -40,7 +40,7 @@ export default function Split() {
 
         let nextStatus = "not cheat";
         if (result.device.type == "tablet") {
-            if (wRatio <= 0.7) nextStatus = "cheat W";
+            if (wRatio <= 0.8) nextStatus = "cheat W";
         }
         if (result.device.type == "mobile") {
             if (hRatio <= 0.5) nextStatus = "cheat H";

@@ -8,21 +8,37 @@ use App\Models\User;
 use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
-
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 class AuthController extends Controller
 {
-    public function login(Request $request) {
+    public function login(Request $request)
+    {
         $credentials = $request->validate([
             'email' => 'required|email|exists:users,email',
             'password' => 'required|string',
         ]);
 
-        if(!auth()->attempt($credentials)){
+        $key = Str::lower($request->email).'|'.$request->header('CF-Connecting-IP');
+
+        if (RateLimiter::tooManyAttempts($key, 3)) {
+            $seconds = RateLimiter::availableIn($key);
+
+            return redirect()->back()->withErrors([
+                'password' => "คุณใส่รหัสผิดหลายครั้ง กรุณารออีก {$seconds} วินาที",
+            ]);
+        }
+
+        if (! auth()->attempt($credentials)) {
+
+            RateLimiter::hit($key, 180);
+
             return redirect()->back()->withErrors([
                 'password' => 'รหัสผ่านไม่ถูกต้อง',
             ]);
-
         }
+
+        RateLimiter::clear($key);
 
         return redirect()->route('forms.index');
     }

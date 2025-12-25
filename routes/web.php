@@ -14,7 +14,9 @@ Route::get('/', function () {
     return redirect()->route('login');
 })->name('home');
 
-
+Route::middleware(['throttle:5,1'])->group(function () {
+  
+});
 Route::middleware(['guest:web'])->group(function () {
     Route::prefix('auth')->group(function () {
         Route::get('/login', function () {
@@ -29,7 +31,7 @@ Route::get('split', function () {
     return Inertia::render('split');
 });
 
-Route::middleware(['auth:web'])->group(function () {
+Route::middleware(['auth:web', 'throttle:100,1'])->group(function () {
     Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
     Route::get('/auth/profile', [AuthController::class, 'profile'])->name('auth.profile');
     Route::put('/auth/profile', [AuthController::class, 'updateProfile'])->name('auth.update.profile');
@@ -49,6 +51,7 @@ Route::middleware(['auth:web'])->group(function () {
 
 
 Route::prefix('exams')->group(function () {
+     Route::middleware(['throttle:100,1'])->group(function () {
     Route::middleware(EnsureExamStudent::class)->group(function () {
         Route::get('/{exam}', [ExamController::class, 'showExam'])->name('exams.show');
         Route::post('/{exam}/start', [ExamController::class, 'startExam'])->name('exams.start');
@@ -57,23 +60,19 @@ Route::prefix('exams')->group(function () {
         Route::get('/{exam}/result', [ExamController::class, 'showResult'])->name('exams.result');
         Route::post('/{exam}/submit', [ExamController::class, 'submitExam'])->name('exams.submit');
     });
-    Route::get('/{exam}/join', [ExamController::class, 'showJoin'])->name('exams.join');
-    Route::post('/{exam}/join', [ExamController::class, 'storeJoin'])->name('exams.join.store');
-  
-    Route::post('/{exam}/kick/{participant}', [ExamController::class, 'kick'])->name('exams.kick');
+        Route::delete('/{exam}', [ExamController::class, 'destroy']);
 
-    
-    
-    Route::post('/{exam}/open', [ExamController::class, 'openExam'])->name('exams.open');
-    Route::post('/{exam}/close', [ExamController::class, 'closeExam'])->name('exams.close');
-
-    Route::get('/{exam}/cheat-history/{participant}', [ExamController::class, 'cheatHistory'])->name('exams.cheat-history');;
-
-    Route::post('/{exam}/cheat/allow/{participant}', [ExamController::class, 'allowCheat'])->name('exams.allow-cheat');;
-    Route::post('/{exam}/cheat/ban/{participant}', [ExamController::class, 'banCheat'])->name('exams.ban-cheat');;
-    Route::get('/{exam}/monitor', [ExamController::class, 'monitor'])->name('exams.monitor');
-
-    Route::get('/{exam}/export', [ExamController::class, 'export'])->name('exams.export');
+        Route::get('/{exam}/join', [ExamController::class, 'showJoin'])->name('exams.join');
+        Route::post('/{exam}/join', [ExamController::class, 'storeJoin'])->name('exams.join.store');
+        Route::post('/{exam}/kick/{participant}', [ExamController::class, 'kick'])->name('exams.kick');
+        Route::post('/{exam}/open', [ExamController::class, 'openExam'])->name('exams.open');
+        Route::post('/{exam}/close', [ExamController::class, 'closeExam'])->name('exams.close');
+        Route::get('/{exam}/cheat-history/{participant}', [ExamController::class, 'cheatHistory'])->name('exams.cheat-history');;
+        Route::post('/{exam}/cheat/allow/{participant}', [ExamController::class, 'allowCheat'])->name('exams.allow-cheat');;
+        Route::post('/{exam}/cheat/ban/{participant}', [ExamController::class, 'banCheat'])->name('exams.ban-cheat');;
+        Route::get('/{exam}/monitor', [ExamController::class, 'monitor'])->name('exams.monitor');
+        Route::get('/{exam}/export', [ExamController::class, 'export'])->name('exams.export');
+    });
 });
 
 Route::get('/about', function () {

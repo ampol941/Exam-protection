@@ -2,7 +2,7 @@ import { Box, Button, Paper, TextField, ToggleButton, ToggleButtonGroup, Typogra
 import { useState } from 'react';
 import { router, useForm } from '@inertiajs/react';
 import { storeJoin } from '@/actions/App/Http/Controllers/ExamController';
-export default function Join({exam}) {
+export default function Join({ exam }) {
     console.log(exam);
     const form = useForm({
         name: "",
@@ -92,12 +92,13 @@ export default function Join({exam}) {
                         />
 
                         <TextField
-                            label="เลขที่"
+                            label="รหัสประจำตัวนักเรียน"
                             fullWidth
                             required
                             error={!!form.errors.number}
                             helperText={form.errors.number}
                             value={form.data.number}
+                            inputProps={{ minLength: 11, maxLength: 11 }}
                             onChange={(e) => form.setData("number", e.target.value)}
                             sx={{ mb: 2 }}
                         />

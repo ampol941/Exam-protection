@@ -22,24 +22,24 @@ export default function Create() {
     const handleSave = () => form.post(store().url);
 
     return (
-     <AuthLayout>
-         <Tabs
-             sx={{ mb: 4 }}
-             centered
-             value={0}
-             indicatorColor="secondary"
-             textColor="inherit"
-             variant="fullWidth"
-         >
-             <Tab label="เพิ่มฟอร์ม" />
-         </Tabs>
+        <AuthLayout>
+            <Tabs
+                sx={{ mb: 4 }}
+                centered
+                value={0}
+                indicatorColor="secondary"
+                textColor="inherit"
+                variant="fullWidth"
+            >
+                <Tab label="สร้างแบบทดสอบ" />
+            </Tabs>
             {/* Header */}
             <Paper sx={{ p: 4, borderTop: "8px solid #673ab7", borderRadius: 3 }}>
                 <TextField
                     fullWidth
                     variant="standard"
                     required
-                    label="ชื่อแบบฟอร์ม"
+                    label="ชื่อแบบแบบทดสอบ"
                     error={!!form.errors.title}
                     helperText={form.errors.title}
                     onChange={(e) => form.setData("title", e.target.value)}
@@ -98,21 +98,21 @@ export default function Create() {
                     )}
                 </Droppable>
             </DragDropContext>
-         <Box sx={{ textAlign: "center", mt: 4 }}>
-
-
-         {form.errors?.questions && (
-             <Typography sx={{ color: "red", mt: 1, fontSize: 13 }}>
-                 {form.errors.questions}
-             </Typography>
-         )}
-            {/* Add Question */}
             <Box sx={{ textAlign: "center", mt: 4 }}>
-                <Button variant="contained" onClick={() => addQuestion("multiple_choice")}>
-                    เพิ่มคำถามแบบเลือกตอบ
-                </Button>
+
+
+                {form.errors?.questions && (
+                    <Typography sx={{ color: "red", mt: 1, fontSize: 13 }}>
+                        {form.errors.questions}
+                    </Typography>
+                )}
+                {/* Add Question */}
+                <Box sx={{ textAlign: "center", mt: 4 }}>
+                    <Button variant="contained" onClick={() => addQuestion("multiple_choice")}>
+                        เพิ่มคำถามแบบเลือกตอบ
+                    </Button>
+                </Box>
             </Box>
-         </Box>
             {/* Save */}
             <Box sx={{ textAlign: "center", mt: 4 }}>
                 <Button
@@ -122,9 +122,9 @@ export default function Create() {
                     onClick={handleSave}
                     disabled={form.processing}
                 >
-                    บันทึกแบบฟอร์ม
+                    บันทึกแบบแบบทดสอบ
                 </Button>
             </Box>
-     </AuthLayout>
+        </AuthLayout>
     );
 }

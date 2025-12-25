@@ -91,14 +91,18 @@ export default function Monitor({ exam, participants }) {
         Echo.private(`exam.${exam.id}`)
             .listen(".ParticipantUpdated", (e) => {
                 const p = e.participant;
-
+                console.log(p)
                 setRows(prev => {
-                    const exists = prev.find(s => s.id === p.id);
+                    const exists = prev.data.find(s => s.id === p.id);
 
-                    return exists
-                        ? prev.map(s => s.id === p.id ? { ...s, ...p } : s)
-                        : [...prev, p];
+                    return {
+                        ...prev,
+                        data: exists
+                            ? prev.data.map(s => s.id === p.id ? { ...s, ...p } : s)
+                            : [p, ...prev.data],
+                    };
                 });
+
             })
             .listen("ParticipantCheated", (e) => {
                 alert(`⚠ ตรวจพบการโกง: ${e.student.name}`);
@@ -127,7 +131,12 @@ export default function Monitor({ exam, participants }) {
                     preserveScroll: true,
                     onSuccess: () => {
                         // 🔥 ลบผู้เข้าสอบออกจาก client ทันที
-                        setRows(prev => prev.filter(r => r.id !== student.id));
+                        setRows(prev => ({
+                            ...prev,
+                            data: prev.data.filter(r => r.id !== student.id),
+                            total: prev.total - 1,
+                        }));
+
                     },
                 }
             );
@@ -152,15 +161,15 @@ export default function Monitor({ exam, participants }) {
     const columns = useMemo(() => [
         {
             field: "number",
-            headerName: "เลขที่",
-            width: 90,
+            headerName: "รหัสประจำตัวนักเรียน",
+            width: 150,
             align: "center",
             headerAlign: "center",
         },
         {
             field: "score",
             headerName: "คะแนน",
-            width: 110,
+            width: 90,
             align: "center",
             headerAlign: "center",
             renderCell: ({ row }) => (
@@ -283,7 +292,7 @@ export default function Monitor({ exam, participants }) {
                         startIcon={<RemoveCircle />}
                         onClick={() => openConfirm("kick", row)}
                     >
-                        เตะ
+                        ปลด
                     </Button>
                 )
 
@@ -296,7 +305,7 @@ export default function Monitor({ exam, participants }) {
                             startIcon={<RemoveCircle />}
                             onClick={() => openConfirm("kick", row)}
                         >
-                            เตะ
+                            ปลด
                         </Button>
                         <Button
                             size="small"
@@ -499,7 +508,7 @@ export default function Monitor({ exam, participants }) {
                 <DialogContent>
                     <Typography>
                         {confirmAction?.type === "kick" && (
-                            <>คุณต้องการ <b>เตะ</b> ผู้เข้าสอบ <b>{confirmAction.student.name}</b> ออกจากการสอบใช่หรือไม่?</>
+                            <>คุณต้องการ <b>ปลด</b> ผู้เข้าสอบ <b>{confirmAction.student.name}</b> ออกจากการสอบใช่หรือไม่?</>
                         )}
                         {confirmAction?.type === "allow" && (
                             <>อนุญาตให้ <b>{confirmAction.student.name}</b> กลับเข้าสอบต่อ?</>
