@@ -37,7 +37,7 @@ export default function Join({ exam }) {
                     boxShadow: "0 4px 10px rgba(0,0,0,0.1)",
                 }}
             >
-                {/* Header */}
+
                 <Typography
                     variant="h5"
                     sx={{ fontWeight: 600, textAlign: "center" }}
@@ -77,7 +77,7 @@ export default function Join({ exam }) {
                 </Typography>
 
 
-                {/* Login Form */}
+
                 <form onSubmit={handleLogin}>
                     <>
                         <TextField
@@ -123,8 +123,9 @@ export default function Join({ exam }) {
                         size="large"
                         fullWidth
                         sx={{ mt: 1, py: 1.3 }}
+                        disabled={form.processing}
                     >
-                        เข้าร่วม
+                        {form.processing ? "กำลังเข้าร่วม..." : "เข้าร่วม"}
                     </Button>
                 </form>
             </Paper>

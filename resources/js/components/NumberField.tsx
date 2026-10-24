@@ -9,21 +9,18 @@ import InputLabel from '@mui/material/InputLabel';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 
-/**
- * This component is a placeholder for FormControl to correctly set the shrink label state on SSR.
- */
 function SSRInitialFilled(_: BaseNumberField.Root.Props) {
     return null;
 }
 SSRInitialFilled.muiName = 'Input';
 
 export default function NumberField({
-                                        id: idProp,
-                                        label,
-                                        error,
-                                        size = 'medium',
-                                        ...other
-                                    }: BaseNumberField.Root.Props & {
+    id: idProp,
+    label,
+    error,
+    size = 'medium',
+    ...other
+}: BaseNumberField.Root.Props & {
     label?: React.ReactNode;
     size?: 'small' | 'medium';
     error?: boolean;

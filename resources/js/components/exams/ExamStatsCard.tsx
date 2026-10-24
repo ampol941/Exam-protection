@@ -1,4 +1,3 @@
-// ExamStatsCard.jsx
 import { Card, CardContent, Typography, Stack, LinearProgress } from "@mui/material";
 
 export function ExamStatsCard({ title, value, subtitle, progress }) {

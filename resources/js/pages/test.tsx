@@ -16,10 +16,8 @@ import { detectIncognito } from "detectincognitojs";
 
 
 
-// ฟังก์ชันสลับลำดับ
 const shuffle = (arr: any[]) => arr.sort(() => Math.random() - 0.5);
 
-// QUESTION BANK แบบง่าย ๆ
 const ORIGINAL_QUESTIONS = [
     {
         id: 1,
@@ -162,15 +160,15 @@ export default function Test() {
         document.addEventListener("fullscreenchange", handleFullscreenChange);
         return () =>
             document.removeEventListener("fullscreenchange", handleFullscreenChange);
-            document.removeEventListener("visibilitychange", handleVisibilityChange);
-            document.removeEventListener("selectstart", preventDefaultAction);
-            document.removeEventListener("contextmenu", handleContextMenu);
-            document.removeEventListener("keydown", handleKeyDown);
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+        document.removeEventListener("selectstart", preventDefaultAction);
+        document.removeEventListener("contextmenu", handleContextMenu);
+        document.removeEventListener("keydown", handleKeyDown);
     }, []);
 
     return (
         <Box sx={{ background: "#f6f6f6", minHeight: "100vh", pb: 10 }}>
-            {/* Header */}
+
             <Paper
                 sx={{
                     p: 4,
@@ -203,7 +201,7 @@ export default function Test() {
                 </Box>
             </Paper>
 
-            {/* ปุ่มเริ่มทำ */}
+
             {!show && (
                 <Box textAlign="center" sx={{ mt: 3 }}>
                     <Button variant="contained" size="large" onClick={startExam}>
@@ -212,7 +210,7 @@ export default function Test() {
                 </Box>
             )}
 
-            {/* ข้อสอบจริง */}
+
             {show && (
                 <Box sx={{ maxWidth: 700, mx: "auto", mt: 4, px: 2 }}>
                     {questions.map((q, index) => (
@@ -260,7 +258,7 @@ export default function Test() {
                 </Box>
             )}
 
-            {/* Snackbar */}
+
             <Snackbar
                 open={snack.open}
                 autoHideDuration={3000}

@@ -14,7 +14,6 @@ export default function Split() {
 
     const [status, setStatus] = useState("not cheat");
 
-    // อ่านขนาด
     useEffect(() => {
         const updateSize = () => {
             setDebug({
@@ -31,7 +30,6 @@ export default function Split() {
         return () => window.removeEventListener("resize", updateSize);
     }, []);
 
-    // คำนวณ status
     useEffect(() => {
         if (!debug.screenH || !debug.screenW) return;
 
@@ -53,7 +51,7 @@ export default function Split() {
 
     return (
         <>
-            {/* 🔥 Debug Overlay */}
+
             <div
                 style={{
                     position: "fixed",
@@ -80,7 +78,7 @@ export default function Split() {
                 <div>W Ratio: {(debug.viewW / debug.screenW).toFixed(2)}</div>
             </div>
 
-            {/* Content ยาว */}
+
             <div style={{ height: "300vh", background: "#f5f5f5" }}>
                 เลื่อนลงได้ยาวๆ
             </div>

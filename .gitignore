@@ -25,3 +25,11 @@ yarn-error.log
 /.nova
 /.vscode
 /.zed
+.env.local
+.env.prod
+.env.*
+!.env.example
+.env.local
+.env.prod
+.env.*
+!.env.example

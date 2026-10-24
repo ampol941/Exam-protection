@@ -11,9 +11,6 @@ use Inertia\Inertia;
 
 class FormController extends Controller
 {
-    /** ------------------------------
-     *  Helper: Login dev user
-     * ------------------------------*/
     private function devLogin()
     {
         $user = User::find(1);
@@ -24,15 +21,12 @@ class FormController extends Controller
         if($form->owner_id != Auth::id()) abort(403, 'Unauthorized');
     }
 
-    /** ------------------------------
-     *  Helper: Load full form structure
-     * ------------------------------*/
     private function loadForm(Form $form)
     {
         return $form->load([
             'owner:id,name',
             'questions' => function ($q) {
-                $q->select('id', 'form_id', 'question_text as text', 'description', 'is_required as required', 'point', 'order')
+                $q->select('id', 'form_id', 'question_text as text', 'description', 'is_required as required', 'point', 'order', 'question_type', 'question_answer')
                     ->orderBy('order')
                     ->with([
                         'choices:id,question_id,choice_text as text,is_correct'
@@ -41,9 +35,6 @@ class FormController extends Controller
         ]);
     }
 
-    /** ------------------------------
-     *  SHOW FORM
-     * ------------------------------*/
     public function show(Form $form)
     {
         $this->ensureUserIsOwner($form);
@@ -52,49 +43,79 @@ class FormController extends Controller
         ]);
     }
 
-    /** ------------------------------
-     *  CREATE PAGE
-     * ------------------------------*/
     public function create()
     {
         return Inertia::render('forms/create');
     }
 
-    /** ------------------------------
-     *  STORE NEW FORM (CLEAN VERSION)
-     * ------------------------------*/
     public function store(Request $request)
     {
-
         $validator = Validator::make($request->all(), [
             'title' => 'required|string',
             'description' => 'nullable|string',
-            'questions' => 'required|array|min:1',
+            'questions' => 'required|array|min:1|max:200',
             'questions.*.id' => 'nullable|string|exists:questions,id',
+            'questions.*.type' => 'required|string|in:choice,answer',
             'questions.*.text' => 'required|string',
             'questions.*.description' => 'nullable|string',
             'questions.*.required' => 'required|boolean',
             'questions.*.point' => 'required|numeric|min:0.1',
             'questions.*.order' => 'required|integer|min:1',
 
-            'questions.*.choices' => 'required|array|min:2',
+            'questions.*.choices' => [
+                'array',
+                'max:6',
+                function ($attribute, $value, $fail) use ($request) {
+                    preg_match('/questions\.(\d+)\.choices/', $attribute, $matches);
+                    $index = $matches[1];
+
+                    $questionType = $request->input("questions.{$index}.question_type");
+
+                    if ($questionType === 'choice') {
+                        if (empty($value) || count($value) < 2) {
+                            $fail('ตัวเลือก ต้องมีอย่างน้อย 2 รายการ');
+                        }
+                    }
+                },
+            ],
             'questions.*.choices.*.id' => 'nullable|string|exists:question_choices,id',
-            'questions.*.choices.*.text' => 'required|string',
-            'questions.*.choices.*.is_correct' => 'required|boolean',
+            'questions.*.choices.*.text' => 'required_with:questions.*.choices|string',
+            'questions.*.choices.*.is_correct' => 'required_with:questions.*.choices|boolean',
+
+            'questions.*.question_answer' => 'nullable|string',
         ]);
 
         $validator->after(function ($validator) use ($request) {
             foreach ($request->questions as $i => $q) {
+                $type = $q['type'] ?? 'choice';
 
-                $correctCount = collect($q['choices'])
-                    ->where('is_correct', true)
-                    ->count();
+                if ($type === 'choice') {
+                    if (empty($q['choices']) || !is_array($q['choices'])) {
+                        $validator->errors()->add(
+                            "questions.$i.choices",
+                            "คำถามแบบเลือกตอบต้องมีตัวเลือกอย่างน้อย 2 ตัวเลือก"
+                        );
+                        continue;
+                    }
 
-                if ($correctCount !== 1) {
-                    $validator->errors()->add(
-                        "questions.$i.choices",
-                        "จำเป็นต้องเลือกตัวเลือกข้อที่ถูกต้อง"
-                    );
+                    if (count($q['choices']) < 2) {
+                        $validator->errors()->add(
+                            "questions.$i.choices",
+                            "คำถามแบบเลือกตอบต้องมีตัวเลือกอย่างน้อย 2 ตัวเลือก"
+                        );
+                        continue;
+                    }
+
+                    $correctCount = collect($q['choices'])
+                        ->where('is_correct', true)
+                        ->count();
+
+                    if ($correctCount !== 1) {
+                        $validator->errors()->add(
+                            "questions.$i.choices",
+                            "จำเป็นต้องเลือกตัวเลือกข้อที่ถูกต้อง 1 ข้อ"
+                        );
+                    }
                 }
             }
         });
@@ -107,41 +128,32 @@ class FormController extends Controller
             'owner_id' => $request->user()->id,
         ]);
 
-        $questionsData = array_map(function ($q, $i) {
-            return [
-                'question_text' => $q['text'],
-                'description'   => $q['description'] ?? null,
-                'is_required'   => $q['required'],
-                'point'         => $q['point'],
-                'order'         => $q['order'],
-                'choices'       => $q['choices'],
-            ];
-        }, $validated['questions'], array_keys($validated['questions']));
+        foreach ($validated['questions'] as $q) {
+       $type = $q['type'] ?? 'choice';
 
-        /** Insert questions + choices */
-        foreach ($questionsData as $qData) {
             $question = $form->questions()->create([
-                'question_text' => $qData['question_text'],
-                'description'   => $qData['description'],
-                'is_required'   => $qData['is_required'],
-                'point'         => $qData['point'],
-                'order'         => $qData['order'],
+                'question_type'            => $type,
+                'question_text'   => $q['text'],
+                'description'     => $q['description'] ?? null,
+                'is_required'     => $q['required'],
+                'point'           => $q['point'],
+                'order'           => $q['order'],
+                'question_answer' => $type === 'answer' ? ($q['question_answer'] ?? null) : null,
             ]);
 
-            $question->choices()->createMany(
-                array_map(fn ($c) => [
-                    'choice_text' => $c['text'],
-                    'is_correct'  => $c['is_correct'],
-                ], $qData['choices'])
-            );
+            if ($type === 'choice' && !empty($q['choices'])) {
+                $question->choices()->createMany(
+                    array_map(fn($c) => [
+                        'choice_text' => $c['text'],
+                        'is_correct'  => $c['is_correct'],
+                    ], $q['choices'])
+                );
+            }
         }
 
         return redirect()->route('forms.index')->with('success', 'สร้างสำเร็จ');
     }
 
-    /** ------------------------------
-     *  LIST FORMS
-     * ------------------------------*/
     public function index(Request $request)
     {
 
@@ -155,43 +167,78 @@ class FormController extends Controller
         ]);
     }
 
-    /** ------------------------------
-     *  UPDATE FORM (CLEAN VERSION)
-     * ------------------------------*/
     public function update(Request $request, Form $form)
     {
-
         $this->ensureUserIsOwner($form);
+
         $validator = Validator::make($request->all(), [
             'title' => 'required|string',
             'description' => 'nullable|string',
-            'questions' => 'required|array|min:1',
+            'questions' => 'required|array|min:1|max:200',
             'questions.*.id' => 'nullable|string|exists:questions,id',
+            'questions.*.question_type' => 'required|string|in:choice,answer',
             'questions.*.text' => 'required|string',
             'questions.*.description' => 'nullable|string',
             'questions.*.required' => 'required|boolean',
             'questions.*.point' => 'required|numeric|min:0.1',
             'questions.*.order' => 'required|integer|min:1',
 
-            'questions.*.choices' => 'required|array|min:2',
+            'questions.*.choices' => [
+                'array',
+                'max:6',
+                function ($attribute, $value, $fail) use ($request) {
+                    preg_match('/questions\.(\d+)\.choices/', $attribute, $matches);
+                    $index = $matches[1];
+
+                    $questionType = $request->input("questions.{$index}.question_type");
+
+                    if ($questionType === 'choice') {
+                        if (empty($value) || count($value) < 2) {
+                            $fail('ตัวเลือก ต้องมีอย่างน้อย 2 รายการ');
+                        }
+                    }
+                },
+            ],
             'questions.*.choices.*.id' => 'nullable|string|exists:question_choices,id',
-            'questions.*.choices.*.text' => 'required|string',
-            'questions.*.choices.*.is_correct' => 'required|boolean',
+            'questions.*.choices.*.text' => 'required_with:questions.*.choices|string',
+            'questions.*.choices.*.is_correct' => 'required_with:questions.*.choices|boolean',
+
+            'questions.*.question_answer' => 'nullable|string',
         ]);
 
         $validator->after(function ($validator) use ($request) {
             foreach ($request->questions as $i => $q) {
+             $type = $q['question_type'] ?? 'choice';
 
-                $correctCount = collect($q['choices'])
-                    ->where('is_correct', true)
-                    ->count();
+                if ($type === 'choice') {
+                    if (empty($q['choices']) || !is_array($q['choices'])) {
+                        $validator->errors()->add(
+                            "questions.$i.choices",
+                            "คำถามแบบเลือกตอบต้องมีตัวเลือกอย่างน้อย 2 ตัวเลือก"
+                        );
+                        continue;
+                    }
 
-                if ($correctCount !== 1) {
-                    $validator->errors()->add(
-                        "questions.$i.choices",
-                        "จำเป็นต้องเลือกตัวเลือกข้อที่ถูกต้อง"
-                    );
+                    if (count($q['choices']) < 2) {
+                        $validator->errors()->add(
+                            "questions.$i.choices",
+                            "คำถามแบบเลือกตอบต้องมีตัวเลือกอย่างน้อย 2 ตัวเลือก"
+                        );
+                        continue;
+                    }
+
+                    $correctCount = collect($q['choices'])
+                        ->where('is_correct', true)
+                        ->count();
+
+                    if ($correctCount !== 1) {
+                        $validator->errors()->add(
+                            "questions.$i.choices",
+                            "จำเป็นต้องเลือกตัวเลือกข้อที่ถูกต้อง 1 ข้อ"
+                        );
+                    }
                 }
+
             }
         });
 
@@ -205,47 +252,49 @@ class FormController extends Controller
         $incomingQuestionIds = [];
 
         foreach ($validated['questions'] as $qData) {
+            $type = $qData['question_type'] ?? 'choice';
 
             $question = $form->questions()->updateOrCreate(
                 ['id' => $qData['id'] ?? null],
                 [
-                    'question_text' => $qData['text'],
-                    'description'   => $qData['description'],
-                    'point'         => $qData['point'],
-                    'order'         => $qData['order'],
-                    'is_required'   => $qData['required'],
+                    'question_type'            => $type,
+                    'question_text'   => $qData['text'],
+                    'description'     => $qData['description'],
+                    'point'           => $qData['point'],
+                    'order'           => $qData['order'],
+                    'is_required'     => $qData['required'],
+                    'question_answer' => $type === 'answer' ? ($qData['question_answer'] ?? null) : null,
                 ]
             );
 
             $incomingQuestionIds[] = $question->id;
 
-            $choiceIds = [];
+            if ($type === 'choice' && !empty($qData['choices'])) {
+                $choiceIds = [];
 
-            foreach ($qData['choices'] as $cData) {
-                $choice = $question->choices()->updateOrCreate(
-                    ['id' => $cData['id'] ?? null],
-                    [
-                        'choice_text' => $cData['text'],
-                        'is_correct'  => $cData['is_correct'],
-                    ]
-                );
+                foreach ($qData['choices'] as $cData) {
+                    $choice = $question->choices()->updateOrCreate(
+                        ['id' => $cData['id'] ?? null],
+                        [
+                            'choice_text' => $cData['text'],
+                            'is_correct'  => $cData['is_correct'],
+                        ]
+                    );
 
-                $choiceIds[] = $choice->id;
+                    $choiceIds[] = $choice->id;
+                }
+
+                $question->choices()->whereNotIn('id', $choiceIds)->delete();
+            } else {
+                $question->choices()->delete();
             }
-
-            // remove deleted choices
-            $question->choices()->whereNotIn('id', $choiceIds)->delete();
         }
 
-        // remove deleted questions
         $form->questions()->whereNotIn('id', $incomingQuestionIds)->delete();
 
         return back()->with('success', 'อัพเดตสำเร็จ');
     }
 
-    /** ------------------------------
-     *  EDIT FORM
-     * ------------------------------*/
     public function edit(Form $form, Request $request)
     {
         $this->ensureUserIsOwner($form);

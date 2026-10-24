@@ -16,6 +16,7 @@ class ExamParticipantQuestion extends Model
         'question_id',
         'order',
         'question_choice_id',
+        'question_answer'
     ];
 
     public function question(): BelongsTo {

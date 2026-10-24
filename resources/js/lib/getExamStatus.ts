@@ -1,4 +1,3 @@
-// utils/getExamStatus.js
 import dayjs from "dayjs";
 
 export const getExamStatus = (start, end) => {

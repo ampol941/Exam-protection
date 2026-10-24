@@ -3,7 +3,6 @@ import Pusher from 'pusher-js';
 
 window.Pusher = Pusher;
 
-// ใช้ Reverb (Laravel WebSocket Server)
 const echo = new Echo({
     broadcaster: 'reverb',
     key: import.meta.env.VITE_REVERB_APP_KEY,

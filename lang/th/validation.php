@@ -205,7 +205,7 @@ return [
         'email' => 'อีเมล',
         'password' => 'รหัสผ่าน',
         'name' => 'ชื่อ',
-        'number' => 'เลขที่',
+        'number' => 'รหัสประจำตัวนักเรียน',
         'room' => 'ห้อง',
         'description' => 'คำอธิบาย',
         'questions' => 'คำถาม',

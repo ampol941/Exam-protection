@@ -25,7 +25,7 @@ class ExamController extends Controller
     private function updateAnsweredCount($participant)
     {
         $participant->loadCount([
-            'questions as answered_count' => fn ($q) => $q->whereNotNull('question_choice_id'),
+            'questions as answered_count' => fn ($q) => $q->whereNotNull('question_choice_id')->orWhereNotNull('question_answer'),
             'questions as total_questions_count'
         ]);
 
@@ -36,22 +36,35 @@ class ExamController extends Controller
     {
         $sql = "
         SELECT
+            -- คะแนนรวม: choice ที่ถูก + answer ที่ตรงกัน
             SUM(CASE
-                    WHEN c.id = epq.question_choice_id THEN q.point
+                    WHEN q.question_type = 'choice' AND c.id = epq.question_choice_id THEN q.point
+                    WHEN q.question_type = 'answer' AND LOWER(TRIM(epq.question_answer)) = LOWER(TRIM(q.question_answer)) THEN q.point
                     ELSE 0
                 END) AS score,
 
+            -- คะแนนเต็ม
             SUM(q.point) AS total,
 
+            -- จำนวนข้อที่ถูก
             SUM(CASE
-                    WHEN c.id = epq.question_choice_id THEN 1
+                    WHEN q.question_type = 'choice' AND c.id = epq.question_choice_id THEN 1
+                    WHEN q.question_type = 'answer' AND LOWER(TRIM(epq.question_answer)) = LOWER(TRIM(q.question_answer)) THEN 1
                     ELSE 0
                 END) AS correct,
 
+            -- จำนวนข้อที่ผิด (เฉพาะ choice เท่านั้น, answer ที่ไม่ตรงจะเป็น pending รอครูตรวจ)
             SUM(CASE
-                    WHEN c.id != epq.question_choice_id OR epq.question_choice_id IS NULL THEN 1
+                    WHEN q.question_type = 'choice' AND (c.id != epq.question_choice_id OR epq.question_choice_id IS NULL) THEN 1
                     ELSE 0
-                END) AS wrong
+                END) AS wrong,
+
+            -- จำนวนข้อที่รอครูตรวจ (answer ที่ไม่ตรงกับเฉลย)
+            SUM(CASE
+                    WHEN q.question_type = 'answer' AND LOWER(TRIM(epq.question_answer)) != LOWER(TRIM(q.question_answer)) THEN 1
+                    ELSE 0
+                END) AS pending
+
         FROM exam_participant_questions epq
         JOIN questions q ON q.id = epq.question_id
         LEFT JOIN question_choices c
@@ -61,6 +74,7 @@ class ExamController extends Controller
     ";
 
         $result = collect(DB::select($sql, [$participant->id]))->first();
+        Log::info(json_encode($result));
 
         return [
             'score'   => (int) $result->score,
@@ -71,15 +85,85 @@ class ExamController extends Controller
     }
 
 
-
-    private function ensureExamOpen(ExamSession $exam)
+    private function syncAnswersFromPayload($participant, array $answers)
     {
-        abort_if(!now()->between($exam->start_date, $exam->end_date), 403, 'ข้อสอบยังไม่เปิดรับคำตอบ');
+        if (empty($answers)) {
+            return;
+        }
+
+        $ids = array_keys($answers);
+
+        $questions = DB::table('exam_participant_questions')
+            ->join('questions', 'exam_participant_questions.question_id', '=', 'questions.id')
+            ->whereIn('exam_participant_questions.id', $ids)
+            ->where('exam_participant_questions.participant_id', $participant->id)
+            ->select('exam_participant_questions.id', 'questions.question_type')
+            ->get()
+            ->keyBy('id');
+
+        $choiceAnswers = [];
+        $textAnswers = [];
+
+        foreach ($answers as $qid => $answer) {
+            $question = $questions->get($qid);
+
+            if (!$question) continue;
+
+            if ($question->question_type === 'choice') {
+                $choiceAnswers[$qid] = $answer;
+            } elseif ($question->question_type === 'answer') {
+                $textAnswers[$qid] = $answer;
+            }
+        }
+
+        if (!empty($choiceAnswers)) {
+            $choiceIds = array_keys($choiceAnswers);
+            $choiceCases = "";
+
+            foreach ($choiceAnswers as $qid => $choiceId) {
+                $escapedChoiceId = addslashes($choiceId);
+                $choiceCases .= "WHEN '{$qid}' THEN '{$escapedChoiceId}' ";
+            }
+
+            DB::table('exam_participant_questions')
+                ->whereIn('id', $choiceIds)
+                ->where('participant_id', $participant->id)
+                ->update([
+                    'question_choice_id' => DB::raw("CASE id {$choiceCases} END"),
+                    'question_answer' => null,
+                ]);
+        }
+
+        if (!empty($textAnswers)) {
+            $textIds = array_keys($textAnswers);
+            $textCases = "";
+
+            foreach ($textAnswers as $qid => $text) {
+                $escapedText = addslashes($text);
+                $textCases .= "WHEN '{$qid}' THEN '{$escapedText}' ";
+            }
+
+            DB::table('exam_participant_questions')
+                ->whereIn('id', $textIds)
+                ->where('participant_id', $participant->id)
+                ->update([
+                    'question_answer' => DB::raw("CASE id {$textCases} END"),
+                    'question_choice_id' => null,
+                ]);
+        }
     }
+
+private function ensureExamOpen(ExamSession $exam)
+{
+    $now = now()->startOfMinute();
+    $start = Carbon::parse($exam->start_date)->startOfMinute();
+    $end = Carbon::parse($exam->end_date)->endOfMinute();
+
+    abort_if(!$now->between($start, $end), 403, 'ข้อสอบยังไม่เปิดรับคำตอบ');
+}
 
     public function openExam(ExamSession $exam)
     {
-
         if(now()->lt($exam->start_date)){
             $exam->update(['start_date' => now()]);
         }
@@ -89,7 +173,6 @@ class ExamController extends Controller
 
     public function closeExam(ExamSession $exam)
     {
-
         if(now()->between($exam->start_date, $exam->end_date)){
             $exam->update(['end_date' => now()]);
         }
@@ -100,7 +183,6 @@ class ExamController extends Controller
     {
         $this->ensureExamOpen($exam);
         if(auth()->guard('student')->check() && $exam->id == auth()->guard('student')->user()->exam_session_id){
-
             return redirect()->route('exams.show', $exam);
         }
         return Inertia::render('exams/join', [
@@ -118,11 +200,15 @@ class ExamController extends Controller
                 Rule::unique('exam_participants', 'name')
                     ->where(fn ($q) => $q->where('exam_session_id', $exam->id)),
             ],
-            'number' => 'required|integer',
+            'number' => [
+                'required',
+            'integer',
+            Rule::unique('exam_participants', 'number')
+                    ->where(fn ($q) => $q->where('exam_session_id', $exam->id)),
+            ],
             'room' => 'required|string|max:255',
         ]);
         if(auth()->guard('student')->check() && $exam->id == auth()->guard('student')->user()->exam_session_id){
-
             return redirect()->route('exams.show', $exam);
         }
         $participant = $exam->participants()->create($validated);
@@ -130,7 +216,7 @@ class ExamController extends Controller
         $participant->refresh();
         $participant->loadCount([
             'questions as answered_count' => function($q) {
-                $q->whereNotNull('question_choice_id');
+                $q->whereNotNull('question_choice_id')->orWhereNotNull('question_answer');
             },
             'questions as total_questions_count'
         ]);
@@ -140,17 +226,17 @@ class ExamController extends Controller
 
     public function showExam(ExamSession $exam)
     {
-
         $this->ensureExamOpen($exam);
 
         $participant = $this->student()->loadCount('questions');
-
+        if($participant->status == 'finished'){
+            return redirect()->route('exams.result', $exam);
+        }
         $exam->load(['form' => function ($q) {
             $q->withCount('questions');
         }, 'form.owner']);
 
         $questionsCount = $exam->form->questions_count;
-        // ถ้าเริ่มแล้ว แต่ refresh → ใช้ข้อมูลเดิม
         if ($participant->status !== 'not_started') {
 
             $questions = $participant->questions()
@@ -159,6 +245,7 @@ class ExamController extends Controller
                 ->get()
                 ->map(fn($q) => [
                     'id' => $q->id,
+                    'question_answer' => $q->question_answer,
                     'answer_choice' => $q->question_choice_id,
                     'question' => $q->question,
                 ]);
@@ -179,7 +266,6 @@ class ExamController extends Controller
 
     public function cheat(Request $request, ExamSession $exam)
     {
- 
         $validated = $request->validate([
             'type' => 'required|in:tab_switch,exit_fullscreen,screen_resize_split'
         ]);
@@ -199,17 +285,13 @@ class ExamController extends Controller
         ]);
         $student->load(['cheats'])->loadCount(['cheats as cheat_count']);
 
-
         event(new ParticipantUpdated($exam->id, $student));
 
         Log::debug("User {$student->name} cheated: {$validated['type']}");
-
-
     }
 
     public function startExam(Request $request, ExamSession $exam)
     {
-
         $this->ensureExamOpen($exam);
 
         $participant = $this->student();
@@ -219,7 +301,7 @@ class ExamController extends Controller
         if($participant->status == 'banned'){
             return redirect()->back()->withErrors('Banned');
         }
-        // random ครั้งแรกเท่านั้น
+
         if ($participant->questions()->count() === 0) {
             $questions = $exam->form->questions()->get()->shuffle();
 
@@ -237,7 +319,7 @@ class ExamController extends Controller
 
         $participant->loadCount([
             'questions as answered_count' => function($q) {
-                $q->whereNotNull('question_choice_id');
+                $q->whereNotNull('question_choice_id')->orWhereNotNull('question_answer');
             },
             'cheats as cheat_count',
             'questions as total_questions_count'
@@ -245,9 +327,9 @@ class ExamController extends Controller
         event(new ParticipantUpdated($exam->id, $participant));
         return redirect()->route('exams.show', $exam);
     }
+
     public function showResult(ExamSession $exam)
     {
-
         $participant = $this->student();
 
         if ($participant->status !== 'finished') {
@@ -267,7 +349,6 @@ class ExamController extends Controller
 
     public function autosave(Request $request, ExamSession $exam)
     {
-
         $participant = $this->student();
 
         if ($participant->status === 'banned') {
@@ -278,18 +359,7 @@ class ExamController extends Controller
             'answers' => ['required', 'array']
         ]);
 
-        $ids = array_keys($validated['answers']);
-        $cases = "";
-
-        foreach ($validated['answers'] as $qid => $choiceId) {
-            $cases .= "WHEN '{$qid}' THEN '{$choiceId}' ";
-        }
-
-        DB::table('exam_participant_questions')
-            ->whereIn('id', $ids)
-            ->update([
-                'question_choice_id' => DB::raw("CASE id {$cases} END")
-            ]);
+        $this->syncAnswersFromPayload($participant, $validated['answers']);
 
         $participant->loadCount(['cheats as cheat_count']);
         $this->updateAnsweredCount($participant);
@@ -297,27 +367,42 @@ class ExamController extends Controller
         event(new ParticipantUpdated($exam->id, $participant));
     }
 
-
     public function monitor(Request $request, ExamSession $exam)
     {
-          $perPage = $request->input('perPage', 25); // default 25
-         $page = $request->input('page', 1);
+        $perPage = $request->input('perPage', 10);
+        $page = $request->input('page', 1);
+        $search = $request->input('search', '');
 
-        $participants = $exam->participants()
+        $query = $exam->participants()
             ->withCount([
-                'questions as answered_count' => fn($q) => $q->whereNotNull('question_choice_id'),
+                'questions as answered_count' => fn($q) => $q->where(function ($query) {
+                    $query->whereNotNull('question_choice_id')
+                        ->orWhereNotNull('question_answer');
+                }),
                 'cheats as cheat_count',
-            ])
-            ->paginate($perPage, ['*'], 'page', $page);
+            ]);
 
+        if ($search) {
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('number', 'like', "%{$search}%")
+                    ->orWhere('room', 'like', "%{$search}%");
+            });
+        }
+
+        $participants = $query->paginate($perPage, ['*'], 'page', $page);
 
         return Inertia::render('exams/monitor', [
             'exam' => $exam->load(['form' => fn ($q) => $q->withCount('questions')]),
             'participants' => $participants,
             'cheatHistory' => session('cheatHistory', []),
             'selectedStudent' => session('selectedStudent'),
+            'filters' => [
+                'search' => $search,
+            ],
         ]);
     }
+
     public function destroy(ExamSession $exam)
     {
         $exam->delete();
@@ -325,10 +410,12 @@ class ExamController extends Controller
         return back()->with('success', 'ลบรอบสอบเรียบร้อยแล้ว');
     }
 
-    public function allowCheat(ExamSession $exam, ExamParticipant $participant)
-    {
+public function allowCheat(Request $request, ExamSession $exam, ExamParticipant $participant)
+{
+    $resetAnswers = $request->boolean('reset_answers', true);
 
-       $participant->questions()->delete();
+    if ($resetAnswers) {
+        $participant->questions()->delete();
         $questions = $exam->form->questions()->get()->shuffle();
 
         DB::transaction(function () use ($participant, $questions) {
@@ -339,23 +426,31 @@ class ExamController extends Controller
                 ]);
             }
         });
-        $participant->update(['status' => 'started']);
-        $participant->loadCount([
-            'questions as answered_count' => function($q) {
-                $q->whereNotNull('question_choice_id');
-            },
-            'cheats as cheat_count',
-            'questions as total_questions_count'
-        ]);
-        event(new ParticipantUpdated($exam->id, $participant));
-        return redirect()->back()->with('success', 'อนุญาตให้สอบต่อสำเร็จ');
     }
 
-        public function kick(ExamSession $exam, ExamParticipant $participant)
-    {
+    $participant->update(['status' => 'started']);
 
-       $participant->delete();
-    
+    $participant->loadCount([
+        'questions as answered_count' => function($q) {
+            $q->whereNotNull('question_choice_id')->orWhereNotNull('question_answer');
+        },
+        'cheats as cheat_count',
+        'questions as total_questions_count'
+    ]);
+
+    event(new ParticipantUpdated($exam->id, $participant));
+
+    $message = $resetAnswers 
+        ? 'อนุญาตให้สอบต่อและรีเซ็ตคำตอบสำเร็จ' 
+        : 'อนุญาตให้สอบต่อสำเร็จ';
+
+    return redirect()->back()->with('success', $message);
+}
+
+    public function kick(ExamSession $exam, ExamParticipant $participant)
+    {
+        $participant->delete();
+
         return redirect()->back()->with('success', 'เตะผู้เข้าร่วมสำเร็จ');
     }
 
@@ -364,7 +459,7 @@ class ExamController extends Controller
         $participant->update(['status' => 'banned']);
         $participant->loadCount([
             'questions as answered_count' => function($q) {
-                $q->whereNotNull('question_choice_id');
+                $q->whereNotNull('question_choice_id')->orWhereNotNull('question_answer');
             },
             'cheats as cheat_count',
             'questions as total_questions_count'
@@ -389,91 +484,139 @@ class ExamController extends Controller
         ]);
     }
 
+    public function submitExam(Request $request, ExamSession $exam)
+    {
+        $participant = $this->student();
 
-  public function submitExam(Request $request, ExamSession $exam)
-{
+        if ($participant->status == 'banned') {
+            return back()->withErrors('Banned');
+        }
 
-    $participant = $this->student();
+        $validated = $request->validate([
+            'answers' => ['nullable', 'array']
+        ]);
 
-    if ($participant->status == 'banned') {
-        return back()->withErrors('Banned');
+        if (!empty($validated['answers'])) {
+            $this->syncAnswersFromPayload($participant, $validated['answers']);
+        }
+
+        $totalQuestions = $exam->form->questions()->pluck('id');
+
+        $answered = $participant->questions()
+            ->where(function ($query) {
+                $query->whereNotNull('question_choice_id')
+                    ->orWhereNotNull('question_answer');
+            })
+            ->pluck('question_id');
+
+        $missing = $totalQuestions->diff($answered);
+
+        $missingOrders = $participant->questions()
+            ->whereIn('question_id', $missing)
+            ->pluck('order')
+            ->sort()
+            ->values();
+
+        if ($missingOrders->isNotEmpty()) {
+            return back()->withErrors([
+                'exam' => 'กรุณาตอบให้ครบทุกข้อ ข้อที่ยังไม่ตอบ: ' . $missingOrders->implode(', ')
+            ]);
+        }
+
+        $calc = $this->calculateScore($participant);
+
+        $participant->update([
+            'status' => 'finished',
+            'finished_at' => now(),
+            'score' => $calc['score'],
+            'wrong' => $calc['wrong'],
+            'correct' => $calc['correct'],
+        ]);
+
+        $answeredCount = $participant->questions()
+            ->where(function ($query) {
+                $query->whereNotNull('question_choice_id')
+                    ->orWhereNotNull('question_answer');
+            })
+            ->count();
+
+        $cheatCount = $participant->cheats()->count();
+
+        $payload = [
+            'id'             => $participant->id,
+            'number'         => $participant->number,
+            'name'           => $participant->name,
+            'room'           => $participant->room,
+            'status'         => 'finished',
+            'score'          => $calc['score'],
+            'correct'        => $calc['correct'],
+            'wrong'          => $calc['wrong'],
+            'answered_count' => $answeredCount,
+            'cheat_count'    => $cheatCount,
+        ];
+
+        event(new ParticipantUpdated($exam->id, $payload));
+
+        return redirect()->route('exams.result', $exam);
     }
 
-    // ตรวจว่าตอบครบ
-// 1. คำถามทั้งหมดใน Form (ตาม order จริง)
-$totalQuestions = $exam->form->questions()->pluck('id');
+    public function forceSubmitExam(Request $request, ExamSession $exam)
+    {
+        $participant = $this->student();
 
-// 2. ข้อที่ผู้เข้าสอบตอบแล้ว
-$answered = $participant->questions()
-    ->whereNotNull('question_choice_id')
-    ->pluck('question_id');
+        if ($participant->status == 'banned') {
+            return back()->withErrors('Banned');
+        }
 
-// 3. หาข้อที่ยังไม่ตอบ (ได้เป็น question_id)
-$missing = $totalQuestions->diff($answered);
+        $validated = $request->validate([
+            'answers' => ['nullable', 'array']
+        ]);
 
-// 4. แปลงเป็น question_order ของผู้เข้าสอบ
-$missingOrders = $participant->questions()
-    ->whereIn('question_id', $missing)
-    ->pluck('order')
-    ->sort()
-    ->values(); // เช่น [2, 5, 7]
+        if (!empty($validated['answers'])) {
+            $this->syncAnswersFromPayload($participant, $validated['answers']);
+        }
 
-if ($missingOrders->isNotEmpty()) {
-    return back()->withErrors([
-        'exam' => 'กรุณาตอบให้ครบทุกข้อ ข้อที่ยังไม่ตอบ: ' . $missingOrders->implode(', ')
-    ]);
-}
+        $calc = $this->calculateScore($participant);
 
+        $participant->update([
+            'status' => 'finished',
+            'finished_at' => now(),
+            'score' => $calc['score'],
+            'wrong' => $calc['wrong'],
+            'correct' => $calc['correct'],
+        ]);
 
+        $answeredCount = $participant->questions()
+            ->where(function ($query) {
+                $query->whereNotNull('question_choice_id')
+                    ->orWhereNotNull('question_answer');
+            })
+            ->count();
 
-    // สถานะเสร็จ
-    $participant->update([
-        'status' => 'finished',
-        'finished_at' => now(),
-    ]);
+        $cheatCount = $participant->cheats()->count();
 
-    // คำนวณคะแนนทีเดียว
-    $calc = $this->calculateScore($participant);
+        $payload = [
+            'id'             => $participant->id,
+            'number'         => $participant->number,
+            'name'           => $participant->name,
+            'room'           => $participant->room,
+            'status'         => 'finished',
+            'score'          => $calc['score'],
+            'correct'        => $calc['correct'],
+            'wrong'          => $calc['wrong'],
+            'answered_count' => $answeredCount,
+            'cheat_count'    => $cheatCount,
+        ];
 
-    $participant->update([
-        'score' => $calc['score'],
-    ]);
+        event(new ParticipantUpdated($exam->id, $payload));
 
-    // นับข้อมูลเบา ๆ สำหรับ Monitor เท่านั้น
-    $answeredCount = $participant->questions()
-        ->whereNotNull('question_choice_id')
-        ->count();
+        return redirect()->route('exams.result', $exam);
+    }
 
-    $cheatCount = $participant->cheats()->count();
-
-    // เตรียม payload ที่ “เบามาก”
-    $payload = [
-        'id'             => $participant->id,
-        'number'         => $participant->number,
-        'name'           => $participant->name,
-        'room'           => $participant->room,
-        'status'         => 'finished',
-        'score'          => $calc['score'],
-        'correct'        => $calc['correct'],
-        'wrong'          => $calc['wrong'],
-        'answered_count' => $answeredCount,
-        'cheat_count'    => $cheatCount,
-    ];
-
-    // ส่ง event ด้วย payload เล็ก ๆ
-    event(new ParticipantUpdated($exam->id, $payload));
-
-    return redirect()->route('exams.result', $exam);
-}
-
-
-  
-
-
-    public function export(ExamSession $exam) {
-        $fileName = 'participants.xlsx';
+    public function exportSummary(ExamSession $exam)
+    {
+        $fileName = "exam_{$exam->id}_summary.xlsx";
         $writer = SimpleExcelWriter::streamDownload($fileName);
-
 
         $statusMap = [
             'not_started' => 'ยังไม่เริ่ม',
@@ -483,39 +626,198 @@ if ($missingOrders->isNotEmpty()) {
             'finished'    => 'เสร็จสิ้น',
         ];
 
-
         ExamParticipant::where('exam_session_id', $exam->id)
             ->chunk(500, function ($participants) use ($writer, $statusMap) {
-
-                $rows = $participants->map(function ($p) use ($statusMap) {
-
-                    return [
-                        'ชื่อ-นามสกุล'       => $p->name,
-                        'รหัสประจำตัวนักเรียน'     => $p->number,
-                        'ห้อง'       => $p->room,
-                        'คะแนน'      => $p->score,
-
-                        // แปลง status → ภาษาไทย
-                        'สถานะ'     => $statusMap[$p->status] ?? $p->status,
-
-                        // แปลงวันที่ → mm/dd/yyyy
-                        'ส่งเมื่อ' => $p->finished_at
-                            ? \Carbon\Carbon::parse($p->finished_at)
-                                ->locale('th')
-                                ->translatedFormat('j M ')
-                            . (\Carbon\Carbon::parse($p->finished_at)->year + 543)
-                            : null,
-
-
-                    ];
-                })->toArray();
+                $rows = $participants->map(fn($p) => [
+                    'ชื่อ-นามสกุล'          => $p->name,
+                    'รหัสประจำตัวนักเรียน'  => $p->number,
+                    'ห้อง'                  => $p->room,
+                    'คะแนนที่ได้'           => $p->score,
+                    'ถูก'                   => $p->correct,
+                    'ผิด'                   => $p->wrong,
+                    'สถานะ'                 => $statusMap[$p->status] ?? $p->status,
+                    'ส่งเมื่อ'              => $p->finished_at
+                        ? Carbon::parse($p->finished_at)->locale('th')->translatedFormat('j M ')
+                        . (Carbon::parse($p->finished_at)->year + 543)
+                        : null,
+                ])->toArray();
 
                 $writer->addRows($rows);
                 flush();
-        });
+            });
 
         return $writer->toBrowser();
     }
 
-}
+    public function exportAllAnswers(ExamSession $exam)
+    {
+        $fileName = "exam_{$exam->id}_all_answers.xlsx";
+        $writer = SimpleExcelWriter::streamDownload($fileName);
 
+        $questions = $exam->form->questions()->orderBy('order')->get();
+
+        ExamParticipant::where('exam_session_id', $exam->id)
+            ->with(['questions' => fn($q) => $q->with('question')])
+            ->chunk(200, function ($participants) use ($writer, $questions) {
+                foreach ($participants as $participant) {
+                    foreach ($participant->questions->sortBy('order') as $pq) {
+                        $question = $pq->question;
+                        $correctAnswer = $this->getCorrectAnswer($question);
+                        $studentAnswer = $this->getStudentAnswer($pq, $question);
+                        $isCorrect = $this->checkAnswer($pq, $question);
+
+                        $writer->addRow([
+                            'ชื่อ-นามสกุล'          => $participant->name,
+                            'รหัสนักเรียน'          => $participant->number,
+                            'ห้อง'                  => $participant->room,
+                            'ข้อที่'                => $pq->order,
+                            'ประเภทคำถาม'           => $question->question_type->value === 'choice' ? 'ปรนัย' : 'อัตนัย',
+                            'คำถาม'                 => strip_tags($question->question_text),
+                            'คำตอบนักเรียน'         => $studentAnswer,
+                            'เฉลย'                  => $correctAnswer,
+                            'คะแนนเต็ม'             => $question->point,
+                            'สถานะ'                 => $isCorrect === true ? 'ถูก'
+                                : ($isCorrect === false ? 'ผิด' : 'รอตรวจ'),
+                            'คะแนนที่ได้'           => $isCorrect === true ? $question->point : 0,
+                        ]);
+                    }
+                }
+                flush();
+            });
+
+        return $writer->toBrowser();
+    }
+
+    public function exportPendingAnswers(ExamSession $exam)
+    {
+        $fileName = "exam_{$exam->id}_pending_review.xlsx";
+        $writer = SimpleExcelWriter::streamDownload($fileName);
+
+        $answerQuestionIds = $exam->form->questions()
+            ->where('question_type', 'answer')
+            ->pluck('id');
+
+        ExamParticipant::where('exam_session_id', $exam->id)
+            ->where('status', 'finished')
+            ->with(['questions' => function ($q) use ($answerQuestionIds) {
+                $q->whereIn('question_id', $answerQuestionIds)
+                    ->whereNotNull('question_answer')
+                    ->with('question');
+            }])
+            ->chunk(200, function ($participants) use ($writer) {
+                foreach ($participants as $participant) {
+                    foreach ($participant->questions as $pq) {
+                        $question = $pq->question;
+
+                        $isExactMatch = strtolower(trim($pq->question_answer))
+                            === strtolower(trim($question->question_answer));
+
+                        if ($isExactMatch) continue;
+
+                        $writer->addRow([
+                            'ชื่อ-นามสกุล'          => $participant->name,
+                            'รหัสนักเรียน'          => $participant->number,
+                            'ห้อง'                  => $participant->room,
+                            'ข้อที่'                => $pq->order,
+                            'คำถาม'                 => strip_tags($question->question_text),
+                            'คำตอบนักเรียน'         => $pq->question_answer,
+                            'เฉลยในระบบ'            => $question->question_answer,
+                            'คะแนนเต็ม'             => $question->point,
+                            'คะแนนที่ให้ (กรอกเอง)' => '',
+                        ]);
+                    }
+                }
+                flush();
+            });
+
+        return $writer->toBrowser();
+    }
+
+    public function exportAnswerMatrix(ExamSession $exam)
+    {
+        $fileName = "exam_{$exam->id}_answer_matrix.xlsx";
+        $writer = SimpleExcelWriter::streamDownload($fileName);
+
+        $questions = $exam->form->questions()->orderBy('order')->get();
+
+        $headers = ['ชื่อ-นามสกุล', 'รหัสนักเรียน', 'ห้อง', 'คะแนนรวม'];
+        foreach ($questions as $q) {
+            $headers[] = "ข้อ {$q->order}";
+            $headers[] = "ข้อ {$q->order} (สถานะ)";
+        }
+
+        $writer->addRow($headers);
+
+        ExamParticipant::where('exam_session_id', $exam->id)
+            ->with(['questions' => fn($q) => $q->with('question')])
+            ->chunk(200, function ($participants) use ($writer, $questions) {
+                foreach ($participants as $participant) {
+                    $row = [
+                        $participant->name,
+                        $participant->number,
+                        $participant->room,
+                        $participant->score,
+                    ];
+
+                    $answersMap = $participant->questions->keyBy('question_id');
+
+                    foreach ($questions as $question) {
+                        $pq = $answersMap->get($question->id);
+
+                        if (!$pq) {
+                            $row[] = '-';
+                            $row[] = 'ไม่ตอบ';
+                            continue;
+                        }
+
+                        $studentAnswer = $this->getStudentAnswer($pq, $question);
+                        $isCorrect = $this->checkAnswer($pq, $question);
+
+                        $row[] = $studentAnswer;
+                        $row[] = $isCorrect === true ? '✓'
+                            : ($isCorrect === false ? '✗' : '⏳');
+                    }
+
+                    $writer->addRow($row);
+                }
+                flush();
+            });
+
+        return $writer->toBrowser();
+    }
+
+    private function getCorrectAnswer($question)
+    {
+        if ($question->question_type->value === 'choice') {
+            $correct = $question->choices()->where('is_correct', true)->first();
+            return $correct ? $correct->choice_text : '-';
+        }
+        return $question->question_answer ?? '-';
+    }
+
+    private function getStudentAnswer($pq, $question)
+    {
+        if ($question->question_type->value === 'choice') {
+            if (!$pq->question_choice_id) return '-';
+            $choice = $question->choices()->find($pq->question_choice_id);
+            return $choice ? $choice->choice_text : '-';
+        }
+        return $pq->question_answer ?? '-';
+    }
+
+    private function checkAnswer($pq, $question)
+    {
+        if ($question->question_type === 'choice') {
+            $correct = $question->choices()->where('is_correct', true)->first();
+            if (!$correct || !$pq->question_choice_id) return false;
+            return $pq->question_choice_id === $correct->id;
+        }
+
+        if (!$pq->question_answer) return false;
+
+        $isExact = strtolower(trim($pq->question_answer))
+            === strtolower(trim($question->question_answer));
+
+        return $isExact ? true : null;
+    }
+}

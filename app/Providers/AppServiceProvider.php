@@ -25,11 +25,11 @@ class AppServiceProvider extends ServiceProvider
             '/exams/*',
         ]);
 
+        
         Inertia::share([
             'auth.student' => function () {
                 return Auth::guard('student')->user() ? Auth::guard('student')->user()->only('id', 'name', 'number', 'room') : null;
             },
-//            // You can also share flash messages or errors
 //            'flash' => function () {
 //                return [
 //                    'success' => session('success'),

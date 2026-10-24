@@ -23,16 +23,14 @@ export default function Edit({ formData, exams }) {
         }
     }, [url]);
 
-
-    // --- เวลาเปลี่ยนแท็บ ให้เปลี่ยน URL (ไม่ reload) ---
     const handleChange = (event, newValue) => {
         setTabActive(newValue);
 
-        router.get(url.split("?")[0],         // path เดิม เช่น /forms/xxx/edit
-            { tab: newValue },                // query string ใหม่
+        router.get(url.split("?")[0],
+            { tab: newValue },
             {
                 preserveState: true,
-                replace: true,               // ไม่สร้าง history record เพิ่ม
+                replace: true,
             }
         );
     };

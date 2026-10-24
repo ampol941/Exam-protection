@@ -5,10 +5,11 @@ import SessionCard from "@/components/forms/edit/tabSession/SessionCard";
 import { router } from '@inertiajs/react';
 import { TextField } from "@mui/material";
 import { useEffect, useState } from 'react';
-import { Backdrop, CircularProgress } from "@mui/material";
+import { CircularProgress } from "@mui/material";
 
 export default function TabSession({ id, exams, tab }) {
     const form = useSessionForm(id);
+    const [editSession, setEditSession] = useState(null);
 
     const [search, setSearch] = useState(exams?.query?.search ?? "");
     const [debounceSearch, setDebounceSearch] = useState(search);
@@ -60,7 +61,7 @@ export default function TabSession({ id, exams, tab }) {
     return (
         <Box sx={{ mt: 2, p: { xs: 2, md: 3 } }}>
 
-            {/* --- Header Section --- */}
+
             <Paper
                 elevation={0}
                 sx={{
@@ -106,7 +107,7 @@ export default function TabSession({ id, exams, tab }) {
 
             <Divider sx={{ mb: 3 }} />
 
-            {/* Dialog */}
+
             <CreateSessionDialog {...form} />
             {exams.data.length >= 3 && (
                 <Stack direction="row" justifyContent="center" sx={{ mb: 3 }}>
@@ -123,7 +124,7 @@ export default function TabSession({ id, exams, tab }) {
             )}
 
             <Box sx={{ position: "relative", minHeight: 200 }}>
-                {/* ถ้าไม่มีรอบสอบ → แสดงข้อความตรงกลาง */}
+
                 {exams.data.length === 0 && !loading && (
                     <Box
                         sx={{
@@ -140,16 +141,16 @@ export default function TabSession({ id, exams, tab }) {
                     </Box>
                 )}
 
-                {/* รายการรอบสอบ */}
+
                 {exams.data.length > 0 && (
                     <Stack spacing={2} sx={{ opacity: loading ? 0.3 : 1, transition: "0.2s" }}>
                         {exams.data.map((s) => (
-                            <SessionCard key={s.id} s={s} copy={form.copy} />
+                            <SessionCard key={s.id} s={s} formId={id} />
                         ))}
                     </Stack>
                 )}
 
-                {/* Loading overlay */}
+
                 {loading && (
                     <Box
                         sx={{
@@ -173,7 +174,7 @@ export default function TabSession({ id, exams, tab }) {
 
 
 
-            {/* --- Pagination --- */}
+
             <Stack direction="row" justifyContent="center" sx={{ mt: 3 }}>
                 <Pagination
                     count={exams.last_page}

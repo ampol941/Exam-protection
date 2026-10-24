@@ -21,13 +21,11 @@ export default function Profile() {
 
     const [tab, setTab] = useState(0);
 
-    // ====== ฟอร์มชื่อ + อีเมล ======
     const profileForm = useForm({
         name: user.name || "",
         email: user.email || "",
     });
 
-    // ====== ฟอร์มรหัสผ่าน ======
     const passwordForm = useForm({
         current_password: "",
         password: "",
@@ -65,7 +63,7 @@ export default function Profile() {
                         <Tab label="เปลี่ยนรหัสผ่าน" />
                     </Tabs>
 
-                    {/* ================= TAB 1 ================= */}
+
                     {tab === 0 && (
                         <Box component="form" onSubmit={submitProfile}>
                             <Stack spacing={2}>
@@ -103,7 +101,7 @@ export default function Profile() {
                         </Box>
                     )}
 
-                    {/* ================= TAB 2 ================= */}
+
                     {tab === 1 && (
                         <Box component="form" onSubmit={submitPassword}>
                             <Stack spacing={2}>

@@ -1,9 +1,11 @@
 import {
     Box, Paper, TextField, Typography,
-    IconButton, Button, Radio, FormControlLabel, Switch
+    IconButton, Button, Radio, FormControlLabel, Switch, Chip
 } from "@mui/material";
 import DeleteIcon from "@mui/icons-material/Delete";
 import AddIcon from "@mui/icons-material/Add";
+import RadioButtonCheckedIcon from '@mui/icons-material/RadioButtonChecked';
+import EditNoteIcon from '@mui/icons-material/EditNote';
 
 export default function QuestionCard({
     q,
@@ -16,6 +18,7 @@ export default function QuestionCard({
     updateChoice,
     deleteChoice,
     setCorrectChoice,
+    updateCorrectAnswer,
 }) {
     return (
         <Paper
@@ -24,12 +27,22 @@ export default function QuestionCard({
             sx={{ p: 3, mt: 3, borderRadius: 3 }}
         >
             <Box
-                sx={{ display: "flex", justifyContent: "space-between" }}
+                sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
                 {...provided.dragHandleProps}
             >
-                <Typography variant="h6">
-                    คำถาม {q.order}
-                </Typography>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                    <Typography variant="h6">
+                        คำถาม {q.order}
+                    </Typography>
+
+                    <Chip
+                        size="small"
+                        icon={q.type === "choice" ? <RadioButtonCheckedIcon /> : <EditNoteIcon />}
+                        label={q.type === "choice" ? "เลือกตอบ" : "เขียนตอบ"}
+                        color={q.type === "choice" ? "primary" : "secondary"}
+                        variant="outlined"
+                    />
+                </Box>
 
                 <IconButton onClick={() => deleteQuestion(qi)}>
                     <DeleteIcon />
@@ -60,7 +73,6 @@ export default function QuestionCard({
                 }
             />
 
-
             <TextField
                 label="คะแนน"
                 fullWidth
@@ -79,9 +91,10 @@ export default function QuestionCard({
                 }}
             />
 
-            {q.type === "multiple_choice" && (
+
+            {q.type === "choice" && (
                 <Box sx={{ mt: 2 }}>
-                    {q.choices.map((c, ci) => (
+                    {q.choices?.map((c, ci) => (
                         <Box
                             key={ci}
                             sx={{
@@ -126,9 +139,7 @@ export default function QuestionCard({
                             >
                                 <DeleteIcon fontSize="small" />
                             </IconButton>
-
                         </Box>
-
                     ))}
                     {form.errors?.[`questions.${qi}.choices`] && (
                         <Typography sx={{ color: "red", mt: 1, fontSize: 13 }}>
@@ -145,18 +156,37 @@ export default function QuestionCard({
                 </Box>
             )}
 
-            {/*<FormControlLabel*/}
-            {/*    sx={{ mt: 1 }}*/}
-            {/*    control={*/}
-            {/*        <Switch*/}
-            {/*            checked={q.required}*/}
-            {/*            onChange={(e) =>*/}
-            {/*                updateQuestion(qi, "required", e.target.checked)*/}
-            {/*            }*/}
-            {/*        />*/}
-            {/*    }*/}
-            {/*    label="จำเป็น"*/}
-            {/*/>*/}
+
+            {q.type === "answer" && (
+                <Box sx={{ mt: 3 }}>
+                    <TextField
+                        label="คำตอบที่ถูกต้อง"
+                        fullWidth
+                        multiline
+                        minRows={2}
+                        maxRows={6}
+                        value={q.question_answer || ''}
+                        error={!!form.errors?.[`questions.${qi}.question_answer`]}
+                        helperText={
+                            form.errors?.[`questions.${qi}.question_answer`] ||
+                            "ใส่คำตอบที่ถูกต้องสำหรับใช้ในการตรวจ (ถ้ามี)"
+                        }
+                        onChange={(e) => updateCorrectAnswer(qi, e.target.value)}
+                        sx={{
+                            '& .MuiOutlinedInput-root': {
+                                borderRadius: 2,
+                            }
+                        }}
+                    />
+                    <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{ mt: 1, display: 'block' }}
+                    >
+                        💡 หากนักเรียนตอบไม่ตรงตามเฉลย ระบบจะไม่ให้คะแนนอัตโนมัติครูต้องตรวจซ้ำด้วยตัวเอง
+                    </Typography>
+                </Box>
+            )}
         </Paper>
     );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, forwardRef } from "react";
 import {
     Box,
     Typography,
@@ -12,10 +12,29 @@ import {
     Paper,
     DialogContent,
     DialogTitle,
+    DialogActions,
     ListItemText,
     List,
     ListItem,
-    Dialog
+    Dialog,
+    InputAdornment,
+    TextField,
+    IconButton,
+    useMediaQuery,
+    useTheme,
+    alpha,
+    Slide,
+    Fade,
+    Collapse,
+    Tooltip,
+    Badge,
+    Skeleton,
+    SwipeableDrawer,
+    Avatar,
+    ListItemIcon,
+    CircularProgress,
+    FormControlLabel,
+    Checkbox,
 } from '@mui/material';
 
 import { DataGrid } from "@mui/x-data-grid";
@@ -28,10 +47,23 @@ import {
     PlayCircle,
     Report,
     Monitor as MonitorIcon,
-    Delete,
+    Delete as DeleteIcon,
     Remove,
     RemoveCircle,
-} from "@mui/icons-material";
+    Search as SearchIcon,
+    Download,
+    Close as CloseIcon,
+    Warning as WarningIcon,
+    ExpandMore as ExpandMoreIcon,
+    ExpandLess as ExpandLessIcon,
+    Person as PersonIcon,
+    MoreVert as MoreVertIcon,
+    Block as BlockIcon,
+    CheckCircleOutline as AllowIcon,
+    History as HistoryIcon,
+    FilterList as FilterIcon,
+    Refresh as RefreshIcon,
+} from '@mui/icons-material';
 
 import Echo from "@/lib/echo";
 import { Link, router } from "@inertiajs/react";
@@ -39,24 +71,319 @@ import AuthLayout from '@/layouts/AuthLayout';
 import { ExamStatsCard } from '@/components/exams/ExamStatsCard';
 import { allowCheat } from '@/actions/App/Http/Controllers/ExamController';
 import { banCheat } from '@/actions/App/Http/Controllers/ExamController';
-import { exportMethod } from "@/actions/App/Http/Controllers/ExamController";
 import { kick } from "@/actions/App/Http/Controllers/ExamController";
-export default function Monitor({ exam, participants }) {
-    console.log(exam);
+import ExportDialog from '@/components/exams/ExportDialog';
+
+const SlideTransition = forwardRef(function Transition(props, ref) {
+    return <Slide direction="up" ref={ref} {...props} />;
+});
+
+function ParticipantCard({ row, exam, onAction, onViewCheat }) {
+    const theme = useTheme();
+    const [expanded, setExpanded] = useState(false);
+    const total = exam.form.questions_count;
+    const progress = Math.round((row.answered_count / total) * 100);
+
+    return (
+        <Card
+            elevation={0}
+            sx={{
+                mb: 2,
+                borderRadius: 3,
+                border: `1px solid ${alpha(theme.palette.divider, 0.8)}`,
+                overflow: 'hidden',
+                transition: 'all 0.2s ease',
+                '&:hover': {
+                    borderColor: theme.palette.primary.main,
+                    boxShadow: `0 4px 20px ${alpha(theme.palette.primary.main, 0.15)}`,
+                },
+            }}
+        >
+
+            <Box
+                sx={{
+                    p: 2,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 2,
+                    bgcolor: alpha(theme.palette.grey[500], 0.04),
+                }}
+            >
+                <Avatar
+                    sx={{
+                        bgcolor: alpha(statusColorValue(row.status, theme), 0.15),
+                        color: statusColorValue(row.status, theme),
+                        width: 44,
+                        height: 44,
+                    }}
+                >
+                    {statusIcon(row.status)}
+                </Avatar>
+
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography
+                        variant="subtitle1"
+                        fontWeight={600}
+                        noWrap
+                    >
+                        {row.name}
+                    </Typography>
+                    <Stack direction="row" spacing={1} alignItems="center">
+                        <Typography variant="caption" color="text.secondary">
+                            {row.number}
+                        </Typography>
+                        {row.room && (
+                            <>
+                                <Typography variant="caption" color="text.disabled">•</Typography>
+                                <Typography variant="caption" color="text.secondary">
+                                    ห้อง {row.room}
+                                </Typography>
+                            </>
+                        )}
+                    </Stack>
+                </Box>
+
+                <IconButton
+                    size="small"
+                    onClick={() => setExpanded(!expanded)}
+                    sx={{
+                        transition: 'transform 0.2s',
+                        transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)',
+                    }}
+                >
+                    <ExpandMoreIcon />
+                </IconButton>
+            </Box>
+
+
+            <Box sx={{ px: 2, py: 1.5 }}>
+                <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ mb: 1.5 }}>
+                    <Chip
+                        size="small"
+                        icon={statusIcon(row.status)}
+                        label={statusLabel(row.status)}
+                        color={statusColor(row.status)}
+                        sx={{ fontWeight: 600 }}
+                    />
+                    <Chip
+                        size="small"
+                        label={`${row.score ?? '--'} คะแนน`}
+                        color="primary"
+                        variant="outlined"
+                        sx={{ fontWeight: 600 }}
+                    />
+                    {row.cheat_count > 0 && (
+                        <Chip
+                            size="small"
+                            icon={<WarningIcon sx={{ fontSize: 16 }} />}
+                            label={`โกง ${row.cheat_count} ครั้ง`}
+                            color="error"
+                            variant="outlined"
+                            onClick={() => onViewCheat(row)}
+                            sx={{ fontWeight: 600, cursor: 'pointer' }}
+                        />
+                    )}
+                </Stack>
+
+
+                <Box>
+                    <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.5 }}>
+                        <Typography variant="caption" color="text.secondary">
+                            ความคืบหน้า
+                        </Typography>
+                        <Typography variant="caption" fontWeight={600}>
+                            {row.answered_count}/{total} ({progress}%)
+                        </Typography>
+                    </Stack>
+                    <LinearProgress
+                        variant="determinate"
+                        value={progress}
+                        sx={{
+                            height: 6,
+                            borderRadius: 3,
+                            bgcolor: alpha(theme.palette.primary.main, 0.1),
+                        }}
+                    />
+                </Box>
+            </Box>
+
+            {/* Expanded Content */}
+            <Collapse in={expanded}>
+                <Divider />
+                <Box sx={{ p: 2, bgcolor: alpha(theme.palette.grey[500], 0.02) }}>
+                    {/* Stats Grid */}
+                    <Stack
+                        direction="row"
+                        spacing={2}
+                        sx={{ mb: 2 }}
+                    >
+                        <Box
+                            sx={{
+                                flex: 1,
+                                textAlign: 'center',
+                                p: 1.5,
+                                borderRadius: 2,
+                                bgcolor: alpha(theme.palette.success.main, 0.1),
+                            }}
+                        >
+                            <CheckCircle sx={{ color: 'success.main', fontSize: 20, mb: 0.5 }} />
+                            <Typography variant="h6" fontWeight={700} color="success.main">
+                                {row.correct ?? '-'}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                                ถูก
+                            </Typography>
+                        </Box>
+                        <Box
+                            sx={{
+                                flex: 1,
+                                textAlign: 'center',
+                                p: 1.5,
+                                borderRadius: 2,
+                                bgcolor: alpha(theme.palette.error.main, 0.1),
+                            }}
+                        >
+                            <HighlightOff sx={{ color: 'error.main', fontSize: 20, mb: 0.5 }} />
+                            <Typography variant="h6" fontWeight={700} color="error.main">
+                                {row.wrong ?? '-'}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                                ผิด
+                            </Typography>
+                        </Box>
+                    </Stack>
+
+                    {/* Action Buttons */}
+                    <Stack spacing={1}>
+                        <Button
+                            fullWidth
+                            variant="contained"
+                            color="error"
+                            startIcon={<DeleteIcon />}
+                            onClick={() => onAction("kick", row)}
+                            sx={{ borderRadius: 2 }}
+                        >
+                            ปลดออกจากการสอบ
+                        </Button>
+
+                        {row.status === "paused" && (
+                            <Stack direction="row" spacing={1}>
+                                <Button
+                                    fullWidth
+                                    variant="outlined"
+                                    color="success"
+                                    startIcon={<AllowIcon />}
+                                    onClick={() => onAction("allow", row)}
+                                    sx={{ borderRadius: 2 }}
+                                >
+                                    อนุญาต
+                                </Button>
+                                <Button
+                                    fullWidth
+                                    variant="outlined"
+                                    color="warning"
+                                    startIcon={<BlockIcon />}
+                                    onClick={() => onAction("block", row)}
+                                    sx={{ borderRadius: 2 }}
+                                >
+                                    บล็อก
+                                </Button>
+                            </Stack>
+                        )}
+
+                        {row.cheat_count > 0 && (
+                            <Button
+                                fullWidth
+                                variant="text"
+                                color="inherit"
+                                startIcon={<HistoryIcon />}
+                                onClick={() => onViewCheat(row)}
+                                sx={{ borderRadius: 2 }}
+                            >
+                                ดูประวัติการโกง
+                            </Button>
+                        )}
+                    </Stack>
+                </Box>
+            </Collapse>
+        </Card>
+    );
+}
+
+export default function Monitor({ exam, participants, filters }) {
+    const theme = useTheme();
+    const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+    const isSmall = useMediaQuery(theme.breakpoints.down('sm'));
+
     const [rows, setRows] = useState(participants);
+    const [searchTerm, setSearchTerm] = useState(filters?.search || '');
     const [cheatModalOpen, setCheatModalOpen] = useState(false);
     const [cheatHistory, setCheatHistory] = useState([]);
     const [selectedStudent, setSelectedStudent] = useState(null);
     const [confirmOpen, setConfirmOpen] = useState(false);
+    const [exportDialogOpen, setExportDialogOpen] = useState(false);
+    const [loading, setLoading] = useState(false);
+    const [actionLoading, setActionLoading] = useState(false);
     const [confirmAction, setConfirmAction] = useState<null | {
         type: "kick" | "allow" | "block";
         student: any;
     }>(null);
+    const [resetAnswers, setResetAnswers] = useState(true);
 
     const [paginationModel, setPaginationModel] = useState({
         page: (participants?.current_page || 1) - 1,
-        pageSize: participants?.per_page || 25,
+        pageSize: participants?.per_page || 10,
     });
+
+    useEffect(() => {
+        setLoading(true);
+        const timer = setTimeout(() => {
+            router.get(
+                `/exams/${exam.id}/monitor`,
+                {
+                    page: 1,
+                    perPage: paginationModel.pageSize,
+                    search: searchTerm,
+                },
+                {
+                    preserveState: true,
+                    preserveScroll: true,
+                    replace: true,
+                    onSuccess: (page) => {
+                        setRows(page.props.participants);
+                        setPaginationModel(prev => ({ ...prev, page: 0 }));
+                        setLoading(false);
+                    },
+                    onError: () => setLoading(false),
+                }
+            );
+        }, 500);
+
+        return () => clearTimeout(timer);
+    }, [searchTerm]);
+
+    const handlePaginationChange = (newModel) => {
+        setPaginationModel(newModel);
+        setLoading(true);
+        router.get(
+            `/exams/${exam.id}/monitor`,
+            {
+                page: newModel.page + 1,
+                perPage: newModel.pageSize,
+                search: searchTerm,
+            },
+            {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+                onSuccess: (page) => {
+                    setRows(page.props.participants);
+                    setLoading(false);
+                },
+                onError: () => setLoading(false),
+            }
+        );
+    };
 
     function openCheatHistory(row) {
         router.get(
@@ -65,7 +392,7 @@ export default function Monitor({ exam, participants }) {
             {
                 preserveScroll: true,
                 preserveState: true,
-                only: ['cheatHistory', 'selectedStudent'], // ดึงเฉพาะ props ที่ต้องการ
+                only: ['cheatHistory', 'selectedStudent'],
                 onSuccess: (page) => {
                     setCheatHistory(page.props.cheatHistory);
                     setSelectedStudent(page.props.selectedStudent);
@@ -73,28 +400,14 @@ export default function Monitor({ exam, participants }) {
                 }
             }
         );
-
     }
 
-
-    const stats = {
-        wrongMost: { question: "ข้อ 5", percent: 62 },
-        statusCount: { started: 20, paused: 2, finished: 15, not_started: 10 },
-        scoreAvg: 68,
-        scoreMax: 95,
-        scoreMin: 12,
-        progressAvg: 54,
-    }
-
-    // --- Realtime update ---
     useEffect(() => {
         Echo.private(`exam.${exam.id}`)
             .listen(".ParticipantUpdated", (e) => {
                 const p = e.participant;
-                console.log(p)
                 setRows(prev => {
                     const exists = prev.data.find(s => s.id === p.id);
-
                     return {
                         ...prev,
                         data: exists
@@ -102,26 +415,28 @@ export default function Monitor({ exam, participants }) {
                             : [p, ...prev.data],
                     };
                 });
-
             })
             .listen("ParticipantCheated", (e) => {
-                alert(`⚠ ตรวจพบการโกง: ${e.student.name}`);
             });
     }, []);
+
     function openConfirm(type, student) {
         setConfirmAction({ type, student });
         setConfirmOpen(true);
     }
 
     function closeConfirm() {
-        setConfirmOpen(false);
-        setConfirmAction(null);
+        if (!actionLoading) {
+            setConfirmOpen(false);
+            setConfirmAction(null);
+        }
     }
 
     function handleConfirm() {
         if (!confirmAction) return;
 
         const { type, student } = confirmAction;
+        setActionLoading(true);
 
         if (type === "kick") {
             router.post(
@@ -130,101 +445,79 @@ export default function Monitor({ exam, participants }) {
                 {
                     preserveScroll: true,
                     onSuccess: () => {
-                        // 🔥 ลบผู้เข้าสอบออกจาก client ทันที
                         setRows(prev => ({
                             ...prev,
                             data: prev.data.filter(r => r.id !== student.id),
                             total: prev.total - 1,
                         }));
-
+                        setActionLoading(false);
+                        closeConfirm();
                     },
+                    onError: () => setActionLoading(false),
                 }
             );
+            return;
         }
 
-
         if (type === "allow") {
-            router.post(allowCheat([exam.id, student.id]).url);
+            router.post(allowCheat([exam.id, student.id]).url, {
+                reset_answers: resetAnswers,
+            }, {
+                onFinish: () => {
+                    setActionLoading(false);
+                    closeConfirm();
+                },
+            });
+            return;
         }
 
         if (type === "block") {
-            router.post(banCheat([exam.id, student.id]).url);
+            router.post(banCheat([exam.id, student.id]).url, {}, {
+                onFinish: () => {
+                    setActionLoading(false);
+                    closeConfirm();
+                },
+            });
+            return;
         }
-
-        closeConfirm();
     }
 
-
-    // -----------------------------------------------------
-    // DATA GRID COLUMNS
-    // -----------------------------------------------------
     const columns = useMemo(() => [
         {
             field: "number",
-            headerName: "รหัสประจำตัวนักเรียน",
-            width: 150,
+            headerName: "รหัสนักเรียน",
+            width: 130,
             align: "center",
             headerAlign: "center",
-        },
-        {
-            field: "score",
-            headerName: "คะแนน",
-            width: 90,
-            align: "center",
-            headerAlign: "center",
-            renderCell: ({ row }) => (
-                <Chip
-                    label={row.score ?? "-"}
-                    color="primary"
-                    sx={{ fontWeight: 700 }}
-                />
-            ),
-        },
-        {
-            field: "correct",
-            headerName: "ถูก",
-            width: 90,
-            align: "center",
-            headerAlign: "center",
-            renderCell: ({ row }) => (
-                <Chip
-                    icon={<CheckCircle />}
-                    label={row.correct ?? "-"}
-                    color="success"
-                />
-            ),
-        },
-        {
-            field: "wrong",
-            headerName: "ผิด",
-            width: 90,
-            align: "center",
-            headerAlign: "center",
-            renderCell: ({ row }) => (
-                <Chip
-                    icon={<HighlightOff />}
-                    label={row.wrong ?? "-"}
-                    color="error"
-                />
-            ),
+            filterable: false,
+            sortable: false,
         },
         {
             field: "name",
             headerName: "ชื่อ - สกุล",
             flex: 1,
-            minWidth: 200,
+            minWidth: 180,
+            filterable: false,
+            sortable: false,
         },
         {
             field: "room",
             headerName: "ห้อง",
-            width: 120,
+            width: 80,
+            align: "center",
+            headerAlign: "center",
+            filterable: false,
+            sortable: false,
         },
         {
             field: "status",
             headerName: "สถานะ",
-            width: 170,
+            width: 150,
+            filterable: false,
+            sortable: false,
             renderCell: ({ row }) => (
                 <Chip
+                    size="small"
                     icon={statusIcon(row.status)}
                     label={statusLabel(row.status)}
                     color={statusColor(row.status)}
@@ -233,27 +526,80 @@ export default function Monitor({ exam, participants }) {
             ),
         },
         {
+            field: "score",
+            headerName: "คะแนน",
+            width: 80,
+            align: "center",
+            headerAlign: "center",
+            filterable: false,
+            renderCell: ({ row }) => (
+                <Typography fontWeight={700} color="primary">
+                    {row.score ?? "-"}
+                </Typography>
+            ),
+        },
+        {
+            field: "correct",
+            headerName: "ถูก",
+            width: 70,
+            align: "center",
+            headerAlign: "center",
+            filterable: false,
+            renderCell: ({ row }) => (
+                <Chip
+                    size="small"
+                    icon={<CheckCircle sx={{ fontSize: 16 }} />}
+                    label={row.correct ?? "-"}
+                    color="success"
+                    variant="outlined"
+                />
+            ),
+        },
+        {
+            field: "wrong",
+            headerName: "ผิด",
+            width: 70,
+            align: "center",
+            headerAlign: "center",
+            filterable: false,
+            renderCell: ({ row }) => (
+                <Chip
+                    size="small"
+                    icon={<HighlightOff sx={{ fontSize: 16 }} />}
+                    label={row.wrong ?? "-"}
+                    color="error"
+                    variant="outlined"
+                />
+            ),
+        },
+        {
             field: "progress",
             headerName: "ความคืบหน้า",
             flex: 1,
-            minWidth: 240,
+            minWidth: 180,
+            filterable: false,
+            sortable: false,
             renderCell: ({ row }) => {
                 const total = exam.form.questions_count;
-                console.log(participants)
                 const v = Math.round((row.answered_count / total) * 100);
 
                 return (
-                    <Box sx={{ width: "100%" }}>
-                        <Typography sx={{ fontSize: "0.75rem", mb: 0.5 }}>
-                            {row.answered_count}/{total}
-                        </Typography>
+                    <Box sx={{ width: "100%", pr: 1 }}>
+                        <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.5 }}>
+                            <Typography variant="caption" color="text.secondary">
+                                {row.answered_count}/{total}
+                            </Typography>
+                            <Typography variant="caption" fontWeight={600}>
+                                {v}%
+                            </Typography>
+                        </Stack>
                         <LinearProgress
                             variant="determinate"
                             value={v}
                             sx={{
-                                height: 8,
-                                borderRadius: 4,
-                                backgroundColor: "#e0e0e0",
+                                height: 6,
+                                borderRadius: 3,
+                                bgcolor: alpha(theme.palette.primary.main, 0.1),
                             }}
                         />
                     </Box>
@@ -263,283 +609,627 @@ export default function Monitor({ exam, participants }) {
         {
             field: "cheat_count",
             headerName: "โกง",
-            width: 110,
+            width: 100,
             align: "center",
             headerAlign: "center",
+            filterable: false,
             renderCell: ({ row }) => (
                 <Button
-                    variant="outlined"
+                    variant={row.cheat_count > 0 ? "contained" : "outlined"}
                     color="error"
                     size="small"
                     onClick={() => openCheatHistory(row)}
+                    sx={{
+                        minWidth: 70,
+                        borderRadius: 2,
+                        fontWeight: 600,
+                    }}
                 >
-                    {row.cheat_count ?? 0} ครั้ง
+                    {row.cheat_count ?? 0}
                 </Button>
             )
         },
-
         {
             field: "actions",
-            headerName: "การจัดการ",
-            width: 250,
+            headerName: "จัดการ",
+            width: 220,
             sortable: false,
-            renderCell: ({ row }) => {
-                if (row.status !== "paused") return (
-                    <Button
-                        size="small"
-                        variant="contained"
-                        color="error"
-                        startIcon={<RemoveCircle />}
-                        onClick={() => openConfirm("kick", row)}
-                    >
-                        ปลด
-                    </Button>
-                )
-
-                return (
-                    <Stack direction="row" spacing={1}>
-                        <Button
+            filterable: false,
+            renderCell: ({ row }) => (
+                <Stack direction="row" spacing={0.5}>
+                    <Tooltip title="ปลดออก">
+                        <IconButton
                             size="small"
-                            variant="contained"
                             color="error"
-                            startIcon={<RemoveCircle />}
                             onClick={() => openConfirm("kick", row)}
+                            sx={{
+                                bgcolor: alpha(theme.palette.error.main, 0.1),
+                                '&:hover': {
+                                    bgcolor: alpha(theme.palette.error.main, 0.2),
+                                },
+                            }}
                         >
-                            ปลด
-                        </Button>
-                        <Button
-                            size="small"
-                            variant="outlined"
-                            color="success"
-                            onClick={() => openConfirm("allow", row)}
-                        >
-                            อนุญาต
-                        </Button>
+                            <DeleteIcon fontSize="small" />
+                        </IconButton>
+                    </Tooltip>
 
-                        <Button
-                            size="small"
-                            variant="outlined"
-                            color="warning"
-                            onClick={() => openConfirm("block", row)}
-                        >
-                            บล็อก
-                        </Button>
-                    </Stack>
-                );
-            },
+                    {row.status === "paused" && (
+                        <>
+                            <Tooltip title="อนุญาตสอบต่อ">
+                                <IconButton
+                                    size="small"
+                                    color="success"
+                                    onClick={() => openConfirm("allow", row)}
+                                    sx={{
+                                        bgcolor: alpha(theme.palette.success.main, 0.1),
+                                        '&:hover': {
+                                            bgcolor: alpha(theme.palette.success.main, 0.2),
+                                        },
+                                    }}
+                                >
+                                    <AllowIcon fontSize="small" />
+                                </IconButton>
+                            </Tooltip>
+                            <Tooltip title="บล็อก">
+                                <IconButton
+                                    size="small"
+                                    color="warning"
+                                    onClick={() => openConfirm("block", row)}
+                                    sx={{
+                                        bgcolor: alpha(theme.palette.warning.main, 0.1),
+                                        '&:hover': {
+                                            bgcolor: alpha(theme.palette.warning.main, 0.2),
+                                        },
+                                    }}
+                                >
+                                    <BlockIcon fontSize="small" />
+                                </IconButton>
+                            </Tooltip>
+                        </>
+                    )}
+                </Stack>
+            ),
         },
-    ], []);
+    ], [theme]);
 
-    // -----------------------------------------------------
-    // UI
-    // -----------------------------------------------------
-    // @ts-ignore
     return (
         <AuthLayout mode={1}>
-
-            {/* HEADER CARD */}
+            {/* HEADER */}
             <Card
+                elevation={0}
                 sx={{
-                    mb: 4,
-                    p: 3,
+                    mb: 3,
+                    p: { xs: 2, md: 3 },
                     borderRadius: 3,
-                    boxShadow: "0 4px 20px rgba(0,0,0,0.08)",
-                    background: "linear-gradient(135deg, #f5f7fb, #ffffff)",
+                    background: `linear-gradient(135deg, ${alpha(theme.palette.primary.main, 0.08)} 0%, ${alpha(theme.palette.primary.light, 0.04)} 100%)`,
+                    border: `1px solid ${alpha(theme.palette.primary.main, 0.12)}`,
                 }}
             >
-                <Stack direction="row" spacing={2} alignItems="center">
-                    <MonitorIcon sx={{ fontSize: 45, color: "#1976d2" }} />
+                <Stack
+                    direction={{ xs: "column", sm: "row" }}
+                    spacing={2}
+                    alignItems={{ xs: "stretch", sm: "center" }}
+                >
+                    <Stack direction="row" spacing={2} alignItems="center" sx={{ flex: 1 }}>
+                        <Avatar
+                            sx={{
+                                width: { xs: 48, md: 56 },
+                                height: { xs: 48, md: 56 },
+                                bgcolor: alpha(theme.palette.primary.main, 0.15),
+                                color: 'primary.main',
+                            }}
+                        >
+                            <MonitorIcon sx={{ fontSize: { xs: 24, md: 28 } }} />
+                        </Avatar>
 
-                    <Box>
-                        <Typography variant="h5" fontWeight={700}>
-                            หน้าคุมสอบ
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                            {exam.form.title} ({exam.title})
-                        </Typography>
-                    </Box>
-                    <a href={exportMethod(exam.id).url}>
-                        <Button variant="contained">
-                            ส่งออกเป็นไฟล์ Excel
-                        </Button>
-                    </a>
+                        <Box sx={{ minWidth: 0 }}>
+                            <Typography
+                                variant="h5"
+                                fontWeight={700}
+                                sx={{ fontSize: { xs: '1.25rem', md: '1.5rem' } }}
+                                noWrap
+                            >
+                                หน้าคุมสอบ
+                            </Typography>
+                            <Typography
+                                variant="body2"
+                                color="text.secondary"
+                                noWrap
+                                sx={{ maxWidth: { xs: 200, sm: 400 } }}
+                            >
+                                {exam.form.title} ({exam.title})
+                            </Typography>
+                        </Box>
+                    </Stack>
 
+                    <Button
+                        variant="contained"
+                        startIcon={<Download />}
+                        onClick={() => setExportDialogOpen(true)}
+                        fullWidth={isSmall}
+                        sx={{
+                            borderRadius: 2,
+                            px: 3,
+                            py: { xs: 1.25, md: 1 },
+                            boxShadow: `0 4px 14px ${alpha(theme.palette.primary.main, 0.35)}`,
+                        }}
+                    >
+                        ส่งออกข้อมูล
+                    </Button>
                 </Stack>
             </Card>
-            {/*<Stack direction="row" spacing={2} sx={{ mb: 3, flexWrap: "wrap" }}>*/}
 
-            {/*    /!* 1) ข้อที่ผิดมากสุด *!/*/}
-            {/*    <ExamStatsCard*/}
-            {/*        title="ข้อที่ผิดมากที่สุด"*/}
-            {/*        value={`${stats.wrongMost.percent}%`}*/}
-            {/*        subtitle={`ข้อที่: ${stats.wrongMost.question}`}*/}
-            {/*        progress={stats.wrongMost.percent}*/}
-            {/*    />*/}
+            <ExportDialog
+                open={exportDialogOpen}
+                onClose={() => setExportDialogOpen(false)}
+                examId={exam.id}
+            />
 
-            {/*    /!* 2) สถานะรวม *!/*/}
-            {/*    <ExamStatsCard*/}
-            {/*        title="ผู้สอบที่กำลังสอบ"*/}
-            {/*        value={stats.statusCount.started}*/}
-            {/*        subtitle={`${stats.statusCount.paused} ต้องตรวจสอบ`}*/}
-            {/*    />*/}
-
-            {/*    /!* 3) ค่าเฉลี่ยคะแนน *!/*/}
-            {/*    <ExamStatsCard*/}
-            {/*        title="คะแนนเฉลี่ย"*/}
-            {/*        value={stats.scoreAvg}*/}
-            {/*        subtitle={`สูงสุด ${stats.scoreMax} / ต่ำสุด ${stats.scoreMin}`}*/}
-            {/*    />*/}
-
-            {/*    /!* 4) ความคืบหน้าเฉลี่ย *!/*/}
-            {/*    <ExamStatsCard*/}
-            {/*        title="ความคืบหน้าเฉลี่ย"*/}
-            {/*        value={`${stats.progressAvg}%`}*/}
-            {/*        subtitle="จากจำนวนข้อทั้งหมด"*/}
-            {/*        progress={stats.progressAvg}*/}
-            {/*    />*/}
-
-            {/*</Stack>*/}
-            {/* DATA GRID BOX */}
+            {/* SEARCH */}
             <Paper
-                elevation={3}
+                elevation={0}
                 sx={{
                     p: 2,
-                    height: 650,
+                    mb: 3,
                     borderRadius: 3,
+                    border: `1px solid ${theme.palette.divider}`,
                 }}
             >
-                <DataGrid
-                    localeText={{
-                        noRowsLabel: 'ไม่มีข้อมูล',
-                        paginationRowsPerPage: 'แถวต่อหน้า',
-                        paginationDisplayedRows: ({ from, to, count, estimated }) => {
-                            if (!estimated) {
-                                return `${from}–${to} จาก ${count !== -1 ? count : `more than ${to}`}`;
-                            }
-                            const estimatedLabel = estimated && estimated > to ? `around ${estimated}` : `more than ${to}`;
-                            return `${from}–${to} จาก ${count !== -1 ? count : estimatedLabel}`;
-                        },
+                <TextField
+                    fullWidth
+                    placeholder="ค้นหาด้วย ชื่อ-สกุล, รหัสประจำตัวนักเรียน หรือ ห้อง..."
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    InputProps={{
+                        startAdornment: (
+                            <InputAdornment position="start">
+                                <SearchIcon color="action" />
+                            </InputAdornment>
+                        ),
+                        endAdornment: loading && (
+                            <InputAdornment position="end">
+                                <CircularProgress size={20} />
+                            </InputAdornment>
+                        ),
                     }}
-                    rows={rows.data}
-                    rowCount={rows.total}
-                    columns={columns}
-                    getRowId={(r) => r.id}
-
-                    // 🔥 ใช้ paginationModel แทน
-                    paginationModel={paginationModel}
-                    onPaginationModelChange={(newModel) => {
-                        setPaginationModel(newModel);
-
-                        // ส่ง request ไปที่ backend
-                        router.get(
-                            `/exams/${exam.id}/monitor`,
-                            {
-                                page: newModel.page + 1,
-                                perPage: newModel.pageSize
-                            },
-                            {
-                                preserveState: true,
-                                preserveScroll: true,
-                                replace: true,
-                                onSuccess: (page) => {
-                                    setRows(page.props.participants);
-                                }
-                            }
-                        );
-                    }}
-
-                    pageSizeOptions={[25, 50, 100]}
-                    paginationMode="server"
-                    disableRowSelectionOnClick
-
                     sx={{
-                        border: "none",
-                        ".MuiDataGrid-columnHeaders": {
-                            backgroundColor: "#f3f6fb",
+                        '& .MuiOutlinedInput-root': {
                             borderRadius: 2,
-                        },
-                        ".MuiDataGrid-row": {
-                            borderRadius: 2,
-                        },
-                        ".MuiDataGrid-cell": {
-                            alignItems: "center",
+                            bgcolor: alpha(theme.palette.grey[500], 0.04),
+                            '&:hover': {
+                                bgcolor: alpha(theme.palette.grey[500], 0.08),
+                            },
+                            '&.Mui-focused': {
+                                bgcolor: 'background.paper',
+                            },
                         },
                     }}
                 />
 
-                <Button />
-
-                <Dialog
-                    open={cheatModalOpen}
-                    onClose={() => setCheatModalOpen(false)}
-                    fullWidth
-                    maxWidth="sm"
+                {/* Quick Stats */}
+                <Stack
+                    direction="row"
+                    spacing={1}
+                    sx={{ mt: 2, flexWrap: 'wrap', gap: 1 }}
                 >
-                    <DialogTitle>
-                        ประวัติการโกง — {selectedStudent?.name}
-                    </DialogTitle>
-
-                    <DialogContent dividers>
-                        {cheatHistory.length === 0 ? (
-                            <Typography color="text.secondary">ไม่พบประวัติการโกง</Typography>
-                        ) : (
-                            <List>
-                                {cheatHistory.map((c, i) => (
-                                    <div key={i}>
-                                        <ListItem>
-                                            <ListItemText
-                                                primary={`เวลา: ${c.time}`}
-                                                secondary={`ประเภท: ${formatCheatType(c.type)}`}
-                                            />
-                                        </ListItem>
-                                        <Divider />
-                                    </div>
-                                ))}
-                            </List>
-                        )}
-                    </DialogContent>
-                </Dialog>
+                    <Chip
+                        size="small"
+                        label={`ทั้งหมด ${rows.total} คน`}
+                        variant="outlined"
+                    />
+                    <Chip
+                        size="small"
+                        icon={<School sx={{ fontSize: 16 }} />}
+                        label={`กำลังสอบ ${rows.data.filter(r => r.status === 'started').length}`}
+                        color="primary"
+                        variant="outlined"
+                    />
+                    <Chip
+                        size="small"
+                        icon={<PauseCircle sx={{ fontSize: 16 }} />}
+                        label={`ต้องตรวจสอบ ${rows.data.filter(r => r.status === 'paused').length}`}
+                        color="warning"
+                        variant="outlined"
+                    />
+                    <Chip
+                        size="small"
+                        icon={<CheckCircle sx={{ fontSize: 16 }} />}
+                        label={`เสร็จสิ้น ${rows.data.filter(r => r.status === 'finished').length}`}
+                        color="success"
+                        variant="outlined"
+                    />
+                </Stack>
             </Paper>
-            <Dialog open={confirmOpen} onClose={closeConfirm} maxWidth="xs" fullWidth>
-                <DialogTitle>
-                    ยืนยันการดำเนินการ
+
+            {isMobile ? (
+                <Box>
+                    {loading ? (
+                        [...Array(3)].map((_, i) => (
+                            <Card key={i} sx={{ mb: 2, p: 2, borderRadius: 3 }}>
+                                <Stack direction="row" spacing={2} alignItems="center">
+                                    <Skeleton variant="circular" width={44} height={44} />
+                                    <Box sx={{ flex: 1 }}>
+                                        <Skeleton width="60%" height={24} />
+                                        <Skeleton width="40%" height={16} />
+                                    </Box>
+                                </Stack>
+                                <Skeleton sx={{ mt: 2 }} height={32} />
+                                <Skeleton sx={{ mt: 1 }} height={8} />
+                            </Card>
+                        ))
+                    ) : rows.data.length === 0 ? (
+                        <Paper
+                            elevation={0}
+                            sx={{
+                                py: 8,
+                                textAlign: 'center',
+                                borderRadius: 3,
+                                bgcolor: alpha(theme.palette.grey[500], 0.04),
+                                border: `2px dashed ${alpha(theme.palette.grey[500], 0.2)}`,
+                            }}
+                        >
+                            <PersonIcon sx={{ fontSize: 48, color: 'text.disabled', mb: 2 }} />
+                            <Typography color="text.secondary">
+                                ไม่พบผู้เข้าสอบ
+                            </Typography>
+                        </Paper>
+                    ) : (
+                        rows.data.map((row) => (
+                            <ParticipantCard
+                                key={row.id}
+                                row={row}
+                                exam={exam}
+                                onAction={openConfirm}
+                                onViewCheat={openCheatHistory}
+                            />
+                        ))
+                    )}
+
+                    {/* Mobile Pagination */}
+                    {rows.last_page > 1 && (
+                        <Stack
+                            direction="row"
+                            justifyContent="center"
+                            alignItems="center"
+                            spacing={2}
+                            sx={{ mt: 3, mb: 2 }}
+                        >
+                            <Button
+                                variant="outlined"
+                                disabled={paginationModel.page === 0}
+                                onClick={() => handlePaginationChange({
+                                    ...paginationModel,
+                                    page: paginationModel.page - 1,
+                                })}
+                                sx={{ borderRadius: 2 }}
+                            >
+                                ก่อนหน้า
+                            </Button>
+                            <Typography variant="body2" color="text.secondary">
+                                {paginationModel.page + 1} / {rows.last_page}
+                            </Typography>
+                            <Button
+                                variant="outlined"
+                                disabled={paginationModel.page >= rows.last_page - 1}
+                                onClick={() => handlePaginationChange({
+                                    ...paginationModel,
+                                    page: paginationModel.page + 1,
+                                })}
+                                sx={{ borderRadius: 2 }}
+                            >
+                                ถัดไป
+                            </Button>
+                        </Stack>
+                    )}
+                </Box>
+            ) : (
+
+                <Paper
+                    elevation={0}
+                    sx={{
+                        height: 650,
+                        borderRadius: 3,
+                        border: `1px solid ${theme.palette.divider}`,
+                        overflow: 'hidden',
+                    }}
+                >
+                    <DataGrid
+                        localeText={{
+                            noRowsLabel: 'ไม่มีข้อมูล',
+                            MuiTablePagination: {
+                                labelRowsPerPage: 'แถวต่อหน้า',
+                                labelDisplayedRows: ({ from, to, count }) =>
+                                    `${from}–${to} จาก ${count !== -1 ? count : `มากกว่า ${to}`}`,
+                            },
+                        }}
+                        loading={loading}
+                        disableColumnMenu
+                        rows={rows.data}
+                        rowCount={rows.total}
+                        columns={columns}
+                        getRowId={(r) => r.id}
+                        paginationModel={paginationModel}
+                        onPaginationModelChange={handlePaginationChange}
+                        pageSizeOptions={[25, 50, 100]}
+                        paginationMode="server"
+                        disableRowSelectionOnClick
+                        sx={{
+                            border: "none",
+                            ".MuiDataGrid-columnHeaders": {
+                                bgcolor: alpha(theme.palette.primary.main, 0.04),
+                                borderRadius: 0,
+                            },
+                            ".MuiDataGrid-columnHeaderTitle": {
+                                fontWeight: 600,
+                            },
+                            ".MuiDataGrid-row": {
+                                '&:hover': {
+                                    bgcolor: alpha(theme.palette.primary.main, 0.04),
+                                },
+                            },
+                            ".MuiDataGrid-cell": {
+                                display: 'flex',
+                                alignItems: "center",
+                            },
+                        }}
+                    />
+                </Paper>
+            )}
+
+
+            <Dialog
+                open={cheatModalOpen}
+                onClose={() => setCheatModalOpen(false)}
+                fullWidth
+                maxWidth="sm"
+                TransitionComponent={SlideTransition}
+                PaperProps={{
+                    sx: {
+                        borderRadius: { xs: 0, sm: 3 },
+                        m: { xs: 0, sm: 2 },
+                        position: { xs: 'fixed', sm: 'relative' },
+                        bottom: { xs: 0, sm: 'auto' },
+                        maxHeight: { xs: '80vh', sm: 'calc(100% - 64px)' },
+                        width: { xs: '100%', sm: 'auto' },
+                    },
+                }}
+            >
+                <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <HistoryIcon color="error" />
+                    <Box sx={{ flex: 1 }}>
+                        <Typography variant="h6" fontWeight={600}>
+                            ประวัติการโกง
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary">
+                            {selectedStudent?.name}
+                        </Typography>
+                    </Box>
+                    <IconButton onClick={() => setCheatModalOpen(false)} size="small">
+                        <CloseIcon />
+                    </IconButton>
                 </DialogTitle>
 
-                <DialogContent>
-                    <Typography>
+                <DialogContent dividers>
+                    {cheatHistory.length === 0 ? (
+                        <Box sx={{ py: 4, textAlign: 'center' }}>
+                            <CheckCircle sx={{ fontSize: 48, color: 'success.main', mb: 2 }} />
+                            <Typography color="text.secondary">
+                                ไม่พบประวัติการโกง
+                            </Typography>
+                        </Box>
+                    ) : (
+                        <List disablePadding>
+                            {cheatHistory.map((c, i) => (
+                                <ListItem
+                                    key={i}
+                                    sx={{
+                                        bgcolor: alpha(theme.palette.error.main, 0.04),
+                                        borderRadius: 2,
+                                        mb: 1,
+                                    }}
+                                >
+                                    <ListItemIcon>
+                                        <WarningIcon color="error" />
+                                    </ListItemIcon>
+                                    <ListItemText
+                                        primary={formatCheatType(c.type)}
+                                        secondary={c.time}
+                                        primaryTypographyProps={{ fontWeight: 600 }}
+                                    />
+                                </ListItem>
+                            ))}
+                        </List>
+                    )}
+                </DialogContent>
+            </Dialog>
+
+
+            <Dialog
+                open={confirmOpen}
+                onClose={closeConfirm}
+                maxWidth="xs"
+                fullWidth
+                TransitionComponent={SlideTransition}
+                PaperProps={{
+                    sx: {
+                        borderRadius: { xs: 0, sm: 3 },
+                        m: { xs: 0, sm: 2 },
+                        position: { xs: 'fixed', sm: 'relative' },
+                        bottom: { xs: 0, sm: 'auto' },
+                        width: { xs: '100%', sm: 'auto' },
+                    },
+                }}
+            >
+
+                <IconButton
+                    onClick={closeConfirm}
+                    disabled={actionLoading}
+                    sx={{
+                        position: 'absolute',
+                        right: 8,
+                        top: 8,
+                        zIndex: 1,
+                    }}
+                >
+                    <CloseIcon />
+                </IconButton>
+
+
+                <Box
+                    sx={{
+                        display: 'flex',
+                        justifyContent: 'center',
+                        pt: 4,
+                        pb: 1,
+                    }}
+                >
+                    <Avatar
+                        sx={{
+                            width: 72,
+                            height: 72,
+                            bgcolor: alpha(
+                                confirmAction?.type === "allow"
+                                    ? theme.palette.success.main
+                                    : confirmAction?.type === "block"
+                                        ? theme.palette.warning.main
+                                        : theme.palette.error.main,
+                                0.15
+                            ),
+                            animation: 'pulse 2s ease-in-out infinite',
+                            '@keyframes pulse': {
+                                '0%, 100%': { transform: 'scale(1)' },
+                                '50%': { transform: 'scale(1.05)' },
+                            },
+                        }}
+                    >
+                        {confirmAction?.type === "allow" ? (
+                            <AllowIcon sx={{ fontSize: 36, color: 'success.main' }} />
+                        ) : confirmAction?.type === "block" ? (
+                            <BlockIcon sx={{ fontSize: 36, color: 'warning.main' }} />
+                        ) : (
+                            <DeleteIcon sx={{ fontSize: 36, color: 'error.main' }} />
+                        )}
+                    </Avatar>
+                </Box>
+
+                <DialogTitle sx={{ textAlign: 'center', pt: 2, fontWeight: 700 }}>
+                    {confirmAction?.type === "kick" && "ปลดออกจากการสอบ"}
+                    {confirmAction?.type === "allow" && "อนุญาตให้สอบต่อ"}
+                    {confirmAction?.type === "block" && "บล็อกผู้เข้าสอบ"}
+                </DialogTitle>
+
+                <DialogContent sx={{ textAlign: 'center', px: 3 }}>
+                    <Typography color="text.secondary" sx={{ mb: 2 }}>
                         {confirmAction?.type === "kick" && (
-                            <>คุณต้องการ <b>ปลด</b> ผู้เข้าสอบ <b>{confirmAction.student.name}</b> ออกจากการสอบใช่หรือไม่?</>
+                            <>คุณต้องการปลด <b>{confirmAction.student.name}</b> ออกจากการสอบ?</>
                         )}
                         {confirmAction?.type === "allow" && (
                             <>อนุญาตให้ <b>{confirmAction.student.name}</b> กลับเข้าสอบต่อ?</>
                         )}
                         {confirmAction?.type === "block" && (
-                            <>คุณต้องการ <b>บล็อก</b> ผู้เข้าสอบ <b>{confirmAction.student.name}</b> ใช่หรือไม่?</>
+                            <>คุณต้องการบล็อก <b>{confirmAction.student.name}</b> จากการสอบ?</>
                         )}
                     </Typography>
+
+                    {confirmAction?.type === "allow" && (
+                        <Box
+                            sx={{
+                                mt: 2,
+                                p: 2,
+                                borderRadius: 2,
+                                bgcolor: alpha(theme.palette.warning.main, 0.08),
+                                border: `1px solid ${alpha(theme.palette.warning.main, 0.2)}`,
+                            }}
+                        >
+                            <FormControlLabel
+                                control={
+                                    <Checkbox
+                                        checked={resetAnswers}
+                                        onChange={(e) => setResetAnswers(e.target.checked)}
+                                        color="warning"
+                                    />
+                                }
+                                label={
+                                    <Box>
+                                        <Typography variant="body2" fontWeight={600}>
+                                            รีเซ็ตคำตอบและสุ่มข้อสอบใหม่
+                                        </Typography>
+                                        <Typography variant="caption" color="text.secondary">
+                                            ลบคำตอบที่ตอบไปแล้วทั้งหมดและสุ่มลำดับข้อสอบใหม่
+                                        </Typography>
+                                    </Box>
+                                }
+                                sx={{
+                                    alignItems: 'flex-start',
+                                    m: 0,
+                                    '& .MuiCheckbox-root': {
+                                        pt: 0,
+                                    },
+                                }}
+                            />
+                        </Box>
+                    )}
+                    {confirmAction?.type === "kick" && (
+                        <Typography variant="caption" color="error" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.5 }}>
+                            <WarningIcon sx={{ fontSize: 14 }} />
+                            การดำเนินการนี้ไม่สามารถย้อนกลับได้
+                        </Typography>
+                    )}
                 </DialogContent>
 
-                <Stack direction="row" spacing={2} sx={{ p: 2, justifyContent: "flex-end" }}>
-                    <Button onClick={closeConfirm}>
+                <DialogActions
+                    sx={{
+                        px: 3,
+                        pb: { xs: 4, sm: 3 },
+                        pt: 2,
+                        flexDirection: { xs: 'column', sm: 'row' },
+                        gap: 1.5,
+                    }}
+                >
+                    <Button
+                        onClick={closeConfirm}
+                        disabled={actionLoading}
+                        variant="outlined"
+                        fullWidth={isSmall}
+                        sx={{
+                            borderRadius: 2,
+                            py: 1.25,
+                            order: { xs: 2, sm: 1 },
+                            borderColor: 'divider',
+                            color: 'text.secondary',
+                        }}
+                    >
                         ยกเลิก
                     </Button>
                     <Button
                         variant="contained"
-                        color={confirmAction?.type === "kick" || confirmAction?.type === "block" ? "error" : "success"}
+                        color={
+                            confirmAction?.type === "allow"
+                                ? "success"
+                                : confirmAction?.type === "block"
+                                    ? "warning"
+                                    : "error"
+                        }
                         onClick={handleConfirm}
+                        disabled={actionLoading}
+                        fullWidth={isSmall}
+                        startIcon={actionLoading ? <CircularProgress size={18} color="inherit" /> : null}
+                        sx={{
+                            borderRadius: 2,
+                            py: 1.25,
+                            px: 3,
+                            order: { xs: 1, sm: 2 },
+                            fontWeight: 600,
+                        }}
                     >
-                        ยืนยัน
+                        {actionLoading ? 'กำลังดำเนินการ...' : 'ยืนยัน'}
                     </Button>
-                </Stack>
+                </DialogActions>
             </Dialog>
-
         </AuthLayout>
     );
 }
 
-// ----------------------------
-// STATUS CONFIG (UI)
-// ----------------------------
 function formatCheatType(t) {
     return {
         tab_switch: "สลับหน้าจอ",
@@ -561,14 +1251,16 @@ function statusLabel(s) {
 }
 
 function statusIcon(s) {
-    return {
-        started: <School />,
-        paused: <PauseCircle />,
-        finished: <CheckCircle />,
-        allowed_continue: <PlayCircle />,
-        banned: <HighlightOff />,
-        review_required: <Report />,
-    }[s] || <School />;
+    const icons = {
+        not_started: <School sx={{ fontSize: 18 }} />,
+        started: <School sx={{ fontSize: 18 }} />,
+        paused: <PauseCircle sx={{ fontSize: 18 }} />,
+        finished: <CheckCircle sx={{ fontSize: 18 }} />,
+        allowed_continue: <PlayCircle sx={{ fontSize: 18 }} />,
+        banned: <HighlightOff sx={{ fontSize: 18 }} />,
+        review_required: <Report sx={{ fontSize: 18 }} />,
+    };
+    return icons[s] || <School sx={{ fontSize: 18 }} />;
 }
 
 function statusColor(s) {
@@ -581,4 +1273,17 @@ function statusColor(s) {
         banned: "error",
         review_required: "error",
     }[s] || "default";
+}
+
+function statusColorValue(s, theme) {
+    const colors = {
+        not_started: theme.palette.grey[500],
+        started: theme.palette.primary.main,
+        paused: theme.palette.warning.main,
+        finished: theme.palette.success.main,
+        allowed_continue: theme.palette.success.main,
+        banned: theme.palette.error.main,
+        review_required: theme.palette.error.main,
+    };
+    return colors[s] || theme.palette.grey[500];
 }

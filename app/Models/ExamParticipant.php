@@ -24,6 +24,8 @@ class ExamParticipant extends Authenticatable
         'finished_at',
         'status',
         'score',
+        'correct',
+        'wrong'
     ];
 
     public function examSession(): BelongsTo

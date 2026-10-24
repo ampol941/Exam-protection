@@ -1,4 +1,3 @@
-// hooks/useFormList.js
 import { useEffect, useState } from "react";
 import { router } from "@inertiajs/react";
 
@@ -7,13 +6,13 @@ export default function useFormList(initialForms) {
     const [debounceSearch, setDebounceSearch] = useState(search);
     const [loading, setLoading] = useState(false);
 
-    // debounce search
+
     useEffect(() => {
         const timer = setTimeout(() => setDebounceSearch(search), 500);
         return () => clearTimeout(timer);
     }, [search]);
 
-    // reload list when search changes
+
     useEffect(() => {
         router.get(
             "",
@@ -22,7 +21,7 @@ export default function useFormList(initialForms) {
         );
     }, [debounceSearch]);
 
-    // loading binding
+
     useEffect(() => {
         const start = router.on("start", () => setLoading(true));
         const finish = router.on("finish", () => setLoading(false));

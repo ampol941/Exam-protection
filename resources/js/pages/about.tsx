@@ -26,9 +26,6 @@ export default function TeamPage() {
     return (
         <AuthLayout mode={1}>
 
-
-
-            {/* Title */}
             <Box sx={{ textAlign: "center", mb: 6 }}>
                 <Typography variant="h4" sx={{ fontWeight: 800 }}>
                     ผู้จัดทำโครงงาน
@@ -49,7 +46,6 @@ export default function TeamPage() {
                 </Typography>
             </Box>
 
-            {/* Team Grid */}
             <Grid
                 container
                 spacing={4}
@@ -59,7 +55,7 @@ export default function TeamPage() {
                 }}
             >
                 {team.map((member, index) => (
-                    <Grid item size={{xs: 12, sm: 6, md: 4}} key={index}>
+                    <Grid item size={{ xs: 12, sm: 6, md: 4 }} key={index}>
                         <Card
                             sx={{
                                 p: 3,

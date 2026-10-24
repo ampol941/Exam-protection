@@ -56,7 +56,7 @@ export default function Navbar() {
                         height: 72,
                     }}
                 >
-                    {/* Logo + Title */}
+
                     <Link href="/forms" style={{ textDecoration: "none", color: "inherit" }}>
                         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                             <img
@@ -75,7 +75,7 @@ export default function Navbar() {
                         </Box>
                     </Link>
 
-                    {/* Desktop Menu */}
+
                     <Box
                         sx={{
                             display: { xs: "none", md: "flex" },
@@ -103,7 +103,6 @@ export default function Navbar() {
                             </Button>
                         ))}
 
-                        {/* Ultra minimal user info */}
                         {user && (
 
                             <Box sx={{ display: "flex", alignItems: "center", ml: 2, gap: 1 }}>
@@ -129,7 +128,6 @@ export default function Navbar() {
                         )}
                     </Box>
 
-                    {/* Mobile Hamburger */}
                     <IconButton
                         sx={{ display: { xs: "block", md: "none" } }}
                         onClick={() => setOpen(true)}
@@ -139,7 +137,6 @@ export default function Navbar() {
                 </Toolbar>
             </AppBar >
 
-            {/* Mobile Drawer */}
             < Drawer anchor="left" open={open} onClose={() => setOpen(false)
             }>
                 <Box sx={{ width: 240 }}>
@@ -168,7 +165,6 @@ export default function Navbar() {
                             </ListItem>
                         ))}
 
-                        {/* Logout */}
                         {user && (
                             <ListItem disablePadding>
                                 <ListItemButton onClick={() => setConfirmOpen(true)}>

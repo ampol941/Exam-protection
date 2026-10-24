@@ -2,19 +2,24 @@ import {
     Paper, Stack, Typography, Button, IconButton
 } from "@mui/material";
 import DeleteIcon from "@mui/icons-material/Delete";
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import ShareIcon from '@mui/icons-material/Share';
 import { Link, router } from '@inertiajs/react';
 import ConfirmDialog from "./ConfirmDialog";
-
+import ShareLinkDialog from "@/components/forms/edit/tabSession/ShareLinkDialog";
+import EditIcon from "@mui/icons-material/Edit";
+import EditSessionDialog from "./EditSessionDialog";
 import { monitor } from "@/routes/exams";
 import { showJoin } from "@/actions/App/Http/Controllers/ExamController";
 import { openExam, closeExam, destroy } from '@/actions/App/Http/Controllers/ExamController';
 import { getExamStatus } from "@/lib/getExamStatus";
 import { useState } from "react";
 
-export default function SessionCard({ s, copy }) {
+export default function SessionCard({ s, formId }) {
     const status = getExamStatus(s.start_date, s.end_date);
     const [openDelete, setOpenDelete] = useState(false);
+    const [openShare, setOpenShare] = useState(false);
+    const [openEdit, setOpenEdit] = useState(false);
+    const joinLink = window.location.origin + showJoin(s.id).url;
 
     function handleOpen() {
         router.post(openExam(s.id).url);
@@ -75,7 +80,7 @@ export default function SessionCard({ s, copy }) {
                         </Typography>
                     </Stack>
 
-                    {/* ปุ่ม */}
+
                     <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mt: 2 }}>
                         <Link href={monitor(s.id)} style={{ width: "100%" }}>
                             <Button fullWidth size="small" color="warning" variant="outlined">
@@ -95,19 +100,24 @@ export default function SessionCard({ s, copy }) {
                             </Button>
                         )}
 
-                        {/* ปุ่มลบ */}
+                        <IconButton color="info" onClick={() => setOpenEdit(true)}>
+                            <EditIcon fontSize="small" />
+                        </IconButton>
+
+
                         <IconButton color="error" onClick={() => setOpenDelete(true)}>
                             <DeleteIcon fontSize="small" />
                         </IconButton>
 
-                        <IconButton onClick={() => copy(window.location.origin + showJoin(s.id).url)}>
-                            <ContentCopyIcon fontSize="small" />
+
+                        <IconButton color="primary" onClick={() => setOpenShare(true)}>
+                            <ShareIcon fontSize="small" />
                         </IconButton>
                     </Stack>
                 </Stack>
             </Paper>
 
-            {/* Confirm Delete */}
+
             <ConfirmDialog
                 open={openDelete}
                 onClose={() => setOpenDelete(false)}
@@ -116,6 +126,20 @@ export default function SessionCard({ s, copy }) {
                 description={`คุณแน่ใจหรือไม่ว่าต้องการลบรอบสอบ "${s.title}" ? การกระทำนี้ไม่สามารถย้อนกลับได้`}
                 confirmText="ลบ"
                 danger
+            />
+
+
+            <ShareLinkDialog
+                open={openShare}
+                onClose={() => setOpenShare(false)}
+                link={joinLink}
+                title={s.title}
+            />
+            <EditSessionDialog
+                open={openEdit}
+                onClose={() => setOpenEdit(false)}
+                session={s}
+                formId={formId}
             />
         </>
     );

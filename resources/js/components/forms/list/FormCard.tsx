@@ -1,4 +1,3 @@
-// components/forms/FormCard.jsx
 import {
     Card,
     CardContent,
@@ -13,7 +12,6 @@ import { Link } from "@inertiajs/react";
 import dayjs from 'dayjs';
 import "dayjs/locale/th";
 
-// ตั้งภาษาเป็นไทย
 dayjs.locale("th");
 export default function FormCard({ f, openMenu }) {
     return (
@@ -26,7 +24,6 @@ export default function FormCard({ f, openMenu }) {
                     "&:hover": { boxShadow: 4 },
                 }}
             >
-                {/* 🔥 สำคัญ: ไม่ให้เป็น button */}
                 <CardActionArea component="div">
                     <CardContent sx={{ p: 2 }}>
                         <Typography sx={{ fontSize: "1rem", fontWeight: 500 }}>
@@ -43,8 +40,8 @@ export default function FormCard({ f, openMenu }) {
                                 <DescriptionIcon sx={{ fontSize: 18, color: "#673ab7" }} />
                                 <Typography sx={{ fontSize: 14, color: "text.secondary" }}>
                                     สร้างเมื่อ {
-                                    `${dayjs(f.created_at).format('DD MMM ')}${dayjs(f.created_at).year() + 543}`
-                                }
+                                        `${dayjs(f.created_at).format('DD MMM ')}${dayjs(f.created_at).year() + 543}`
+                                    }
 
                                 </Typography>
                             </Stack>

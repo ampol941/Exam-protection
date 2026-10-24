@@ -20,7 +20,6 @@ export default function Reverb() {
     useEffect(() => {
         const channel = echo.channel("chat");
 
-        // เมื่อได้รับ event MessageSent ให้เพิ่ม message ลงใน state
         channel.listen(".MessageSent", (e: any) => {
             console.log("📩 Received message:", e.message);
             setMessages((prev) => [...prev, e.message]);

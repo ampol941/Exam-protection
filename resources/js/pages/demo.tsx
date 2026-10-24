@@ -9,7 +9,6 @@ export default function Demo() {
         alert(typeCheat);
     }
 
-    // ฟังก์ชันเข้าสู่ Fullscreen
     const enterFullscreen = async () => {
         try {
             await document.documentElement.requestFullscreen();
@@ -22,14 +21,12 @@ export default function Demo() {
     useEffect(() => {
         if (!started) return;
 
-        // 1. Fullscreen exit detection
         const checkFullscreen = () => {
             if (!document.fullscreenElement) {
                 onCheat("fullscreen-exit");
             }
         };
 
-        // 2. Resize detection
         let lastWidth = window.innerWidth;
         const handleResize = () => {
             if (window.innerWidth < lastWidth * 0.7) {
@@ -41,14 +38,12 @@ export default function Demo() {
             lastWidth = window.innerWidth;
         };
 
-        // 3. Visibility detection
         const handleVisibility = () => {
             if (document.hidden) {
                 onCheat("hidden-tab-or-split");
             }
         };
 
-        // 4. Window blur
         const blurEvent = () => onCheat("window-lost-focus");
 
         document.addEventListener("fullscreenchange", checkFullscreen);
