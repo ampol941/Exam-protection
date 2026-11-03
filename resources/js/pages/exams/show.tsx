@@ -617,10 +617,10 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
     const [lastCheatReason, setLastCheatReason] = useState<string | null>(null);
 
     const cheatReasonText = (type: string | null) => {
-        if (type === "tab_switch") return "สลับแท็บ / พับหน้าจอ / เปิดหน้าต่างอื่นทับ";
+        if (type === "tab_switch") return "สลับแท็บ / พับหน้าจอ / ออกจากหน้าสอบ";
         if (type === "exit_fullscreen") return "ออกจากโหมดเต็มหน้าจอ (Fullscreen)";
-        if (type === "screen_resize_split") return "แบ่งหน้าจอ (Split Screen) หรือย่อขนาดหน้าต่าง";
-        if (type === "window_blur") return "เปิดหน้าต่างลอย / แถบแจ้งเตือน / สลับไปโปรแกรมอื่น";
+        if (type === "screen_resize_split") return "แบ่งหน้าจอ (Split Screen) / ย่อขนาดหน้าต่าง หรือมีคีย์บอร์ดของแอปอื่นเด้งขึ้นมาทับหน้าสอบ";
+        if (type === "window_blur") return "ตรวจพบการเปิดหน้าต่างลอย หรือแตะแชทเฮด Messenger";
         return "ละเมิดกติกาการควบคุมหน้าจอสอบ";
     };
 
@@ -741,6 +741,91 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
         const preventDefaultAction = (e: Event) => e.preventDefault();
         const handleContextMenu = (e: Event) => e.preventDefault();
 
+        // 5. Active Focus Heartbeat: ดักหน้าต่างลอย / Smart Sidebar / แชทเฮด Messenger บน Android
+        // บางเครื่องไม่ยิง blur หรือ visibilitychange เมื่อนักเรียนแตะหน้าต่างที่ลอยซ้อนอยู่
+        // จึงเช็กสถานะ focus เองทุก 300ms ถ้าเสีย focus ติดต่อกันเกิน 1 วินาทีถือว่าทุจริต
+        const HEARTBEAT_MS = 300;
+        const LOST_FOCUS_LIMIT_MS = 1000;
+        const heartbeatArmedAt = Date.now() + 1500; // ผ่อนผันช่วงเริ่มสอบ/เข้าโหมดเต็มจอ
+        let lostFocusSince: number | null = null;
+
+        const focusHeartbeat = setInterval(() => {
+            if (isRefreshingRef.current || isReportingCheatRef.current || Date.now() < heartbeatArmedAt) {
+                lostFocusSince = null;
+                return;
+            }
+
+            const hidden = document.hidden || document.visibilityState === "hidden";
+            const unfocused = !document.hasFocus();
+
+            if (!hidden && !unfocused) {
+                lostFocusSince = null;
+                return;
+            }
+
+            if (lostFocusSince === null) {
+                lostFocusSince = Date.now();
+                return;
+            }
+
+            if (Date.now() - lostFocusSince >= LOST_FOCUS_LIMIT_MS) {
+                lostFocusSince = null;
+                // หน้าถูกซ่อน = สลับแท็บ/แอป, หน้ายังแสดงแต่เสีย focus = มีหน้าต่างลอย/แชทเฮดทับอยู่
+                reportCheat(hidden ? "tab_switch" : "window_blur");
+            }
+        }, HEARTBEAT_MS);
+
+        // 6. คีย์บอร์ดของแอปภายนอก (Visual Viewport Keyboard Hijack)
+        // ถ้าพื้นที่แสดงผลหดลงเหลือไม่ถึง 72% แต่นักเรียนไม่ได้กำลังพิมพ์ในช่องคำตอบของข้อสอบ
+        // แปลว่ามีคีย์บอร์ดของแชทภายนอกหรือหน้าต่างค้นหาเด้งขึ้นมาแย่งพื้นที่
+        const vv = window.visualViewport;
+        const KEYBOARD_HIJACK_RATIO = 0.72;
+        // ความสูงเต็มของหน้าจอแยกตามความกว้าง (หมุนจอแล้วความกว้างเปลี่ยน จึงไม่ใช้ฐานของแนวตั้งกับแนวนอน)
+        const viewportBaselines: Record<number, number> = {};
+        let keyboardTimer: any = null;
+
+        const isExamTextEntry = (el: Element | null) => {
+            if (!el) return false;
+            if (el.tagName === "TEXTAREA") return true;
+            if (el.tagName === "INPUT") {
+                const type = (el as HTMLInputElement).type;
+                // radio/checkbox ของข้อปรนัยไม่ทำให้คีย์บอร์ดเด้ง จึงไม่นับเป็นการพิมพ์
+                return !["radio", "checkbox", "button", "submit", "reset", "range", "color", "file", "hidden", "image"].includes(type);
+            }
+            return (el as HTMLElement).isContentEditable === true;
+        };
+
+        const baselineFor = () => {
+            if (!vv) return 0;
+            const key = Math.round(vv.width);
+            const candidate = Math.max(window.innerHeight, vv.scale <= 1.05 ? vv.height : 0);
+            viewportBaselines[key] = Math.max(viewportBaselines[key] ?? 0, candidate);
+            return viewportBaselines[key];
+        };
+
+        const isKeyboardHijacked = () => {
+            if (!vv) return false;
+            if (vv.scale > 1.05) return false; // นักเรียนซูมด้วยสองนิ้ว ไม่ใช่คีย์บอร์ด
+            const baseline = baselineFor();
+            if (!baseline) return false;
+            return vv.height < baseline * KEYBOARD_HIJACK_RATIO && !isExamTextEntry(document.activeElement);
+        };
+
+        const onVisualViewportResize = () => {
+            if (isRefreshingRef.current || isReportingCheatRef.current) return;
+            clearTimeout(keyboardTimer);
+            if (!isKeyboardHijacked()) return;
+            // ยืนยันซ้ำหลัง 600ms: กันช่วงที่คีย์บอร์ดของช่องคำตอบเรากำลังปิด (เสีย focus ก่อนจอขยายกลับ)
+            keyboardTimer = setTimeout(() => {
+                if (!isRefreshingRef.current && !isReportingCheatRef.current && isKeyboardHijacked()) {
+                    reportCheat("screen_resize_split");
+                }
+            }, 600);
+        };
+
+        baselineFor();
+        vv?.addEventListener("resize", onVisualViewportResize);
+
         // ตรวจสอบขนาดหน้าจอทันทีที่เริ่มสอบ
         checkSplitOrResize();
 
@@ -758,6 +843,9 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
         document.addEventListener("dragstart", preventDefaultAction);
 
         return () => {
+            clearInterval(focusHeartbeat);
+            clearTimeout(keyboardTimer);
+            vv?.removeEventListener("resize", onVisualViewportResize);
             clearTimeout(blurTimer);
             clearTimeout(resizeTimer);
             document.removeEventListener("visibilitychange", onTab);
@@ -1143,6 +1231,7 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
                                         'ห้ามสลับแท็บ / เปิดหน้าต่างใหม่',
                                         'ห้ามปิดโหมดเต็มจอ',
                                         'ห้ามแบ่งหน้าจอ',
+                                        'ห้ามใช้หน้าต่างลอย / Smart Sidebar / แชทเฮด Messenger',
                                         'ห้ามเปิด Developer Tools',
                                         'ห้ามคัดลอกข้อความ',
                                         'ห้ามแคปหน้าจอ',
@@ -1175,6 +1264,24 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
                                     ))}
                                 </Stack>
                             </Box>
+
+                            <Alert
+                                severity="error"
+                                variant="outlined"
+                                icon={<WarningAmberIcon />}
+                                sx={{ mb: 2, borderRadius: 2 }}
+                            >
+                                <Typography variant="body2" fontWeight={700} sx={{ mb: 0.5 }}>
+                                    ปิดแชทเฮด (Chat Heads) ของ Messenger ทุกครั้งก่อนกดเริ่มทำข้อสอบ
+                                </Typography>
+                                <Typography variant="body2">
+                                    รวมถึงปิดหน้าต่างลอย บับเบิลแชท และ Smart Sidebar ทั้งหมด หากแตะหรือมีหน้าต่างเหล่านี้เด้งขึ้นมาระหว่างสอบ
+                                    ระบบจะนับเป็นการทุจริตทันที
+                                </Typography>
+                                <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+                                    วิธีปิด: แอป Messenger → แตะรูปโปรไฟล์ → ปิด "แชทเฮด / Bubbles" หรือ ตั้งค่าโทรศัพท์ → การแจ้งเตือน → ปิด "บับเบิล"
+                                </Typography>
+                            </Alert>
 
                             <Alert
                                 severity="warning"

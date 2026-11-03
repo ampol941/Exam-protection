@@ -1567,7 +1567,7 @@ function formatCheatType(t) {
         tab_switch: "สลับหน้าจอ",
         exit_fullscreen: "ออกจากโหมดเต็มจอ",
         screen_resize_split: "แบ่งหน้าจอ",
-        window_blur: "สลับไปหน้าต่างอื่น"
+        window_blur: "หน้าต่างลอย / แชทเฮด"
     }[t] || t;
 }
 
