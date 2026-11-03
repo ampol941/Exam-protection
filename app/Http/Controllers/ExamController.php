@@ -9,6 +9,7 @@ use App\Models\ExamSession;
 use App\Services\ChoiceShuffler;
 use App\Services\ExamTimeService;
 use App\Services\GradingService;
+use App\Support\InAppBrowser;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -293,6 +294,11 @@ private function ensureExamOpen(ExamSession $exam)
 
     public function storeJoin(Request $request, ExamSession $exam)
     {
+        // กันอีกชั้นที่ server: ห้ามลงทะเบียนผ่าน in-app browser ของ Messenger / LINE
+        if (InAppBrowser::detect($request->userAgent())) {
+            return back()->withErrors(['number' => InAppBrowser::MESSAGE]);
+        }
+
         // เผยแพร่เฉลยแล้ว: ไม่รับผู้เข้าสอบใหม่ (กันคนที่เห็นเฉลยแล้วเข้ามาสอบ)
         if ($exam->resultsReleased()) {
             return back()->withErrors([
@@ -437,6 +443,9 @@ private function ensureExamOpen(ExamSession $exam)
         }
         if($participant->status == 'banned'){
             return redirect()->back()->withErrors('Banned');
+        }
+        if (InAppBrowser::detect($request->userAgent())) {
+            return redirect()->back()->withErrors(['exam' => InAppBrowser::MESSAGE]);
         }
         if ($exam->resultsReleased() && !$this->timer()->isInProgress($participant)) {
             return redirect()->back()->withErrors([

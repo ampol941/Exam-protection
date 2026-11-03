@@ -50,6 +50,8 @@ import { router, useForm, usePage } from '@inertiajs/react';
 import { UAParser } from 'ua-parser-js';
 import { submitExam, startExam, cheat, forceSubmitExam, timeStatus, showResult, autosave } from '@/actions/App/Http/Controllers/ExamController';
 import { csrfHeaders } from '@/lib/csrf';
+import InAppBrowserGuard from '@/components/exams/InAppBrowserGuard';
+import { useInAppBrowser } from '@/lib/inAppBrowser';
 import ExamTimer from '@/components/exams/Timer';
 
 
@@ -62,6 +64,9 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
     const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
     const { auth } = usePage().props;
     const { errors } = usePage().props;
+
+    // เปิดผ่าน Messenger / LINE: ห้ามเริ่มทำข้อสอบจนกว่าจะเปิดในเบราว์เซอร์หลัก
+    const inAppBrowser = useInAppBrowser();
 
     const [show, setShow] = useState(false);
     const [cheatPause, setCheatPause] = useState(false);
@@ -546,7 +551,7 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
 
 
     const handleStartExam = () => {
-        if (isStarting) return;
+        if (isStarting || inAppBrowser) return;
         setIsStarting(true);
 
         document.documentElement.requestFullscreen?.();
@@ -1298,6 +1303,12 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
                                 โปรดอ่านกติกาให้เข้าใจก่อนเริ่มทำข้อสอบ
                             </Alert>
 
+                            {inAppBrowser && (
+                                <Alert severity="error" variant="outlined" sx={{ mb: 2, borderRadius: 2 }}>
+                                    ไม่อนุญาตให้ทำข้อสอบผ่านเบราว์เซอร์ของ Messenger หรือ LINE กรุณาเปิดลิงก์นี้ด้วย Chrome หรือ Safari
+                                </Alert>
+                            )}
+
                             {exam_closed && (
                                 <Alert severity="warning" variant="outlined" sx={{ mb: 2, borderRadius: 2 }}>
                                     การสอบนี้ปิดแล้ว เนื่องจากอาจารย์เผยแพร่ผลสอบไปแล้ว
@@ -1310,7 +1321,7 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
                                 size="large"
                                 fullWidth
                                 startIcon={auth?.student.status === 'banned' ? <BlockIcon /> : <PlayArrowIcon />}
-                                disabled={auth?.student.status === 'banned' || isStarting || !!exam_closed}
+                                disabled={auth?.student.status === 'banned' || isStarting || !!exam_closed || !!inAppBrowser}
                                 onClick={handleStartExam}
                                 sx={{
                                     py: 1.5,
@@ -1849,6 +1860,8 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
                 </Zoom>
             </Backdrop>
 
+
+            <InAppBrowserGuard kind={inAppBrowser} />
 
             {show && deadlineMs !== null && timeLeft !== null && (
                 <ExamTimer

@@ -132,6 +132,13 @@ php artisan optimize:clear
   - Students see per-question points and feedback in the review after release.
 - **Excel caveat**: `SimpleExcelWriter::toBrowser()` calls `exit`, so feature tests must not hit export routes in-process.
 
+### D7. In-App Browser Block (Messenger / Facebook / LINE)
+- **Detection**: `resources/js/lib/inAppBrowser.ts` and `App\Support\InAppBrowser` (keep them in sync) detect `FBAN|FBAV|FBIOS|FB_IAB` → messenger and `Line/` → line from the User-Agent.
+- **LINE**: auto-redirects once with `?openExternalBrowser=1`.
+- **Guard modal**: `InAppBrowserGuard.tsx` is a non-dismissible modal on `join.tsx` and `show.tsx`. It offers an Android Chrome `intent://...;package=com.android.chrome;S.browser_fallback_url=...;end` button, copy-link, and ... menu instructions.
+- **Join is blocked too, not just start**: the student session cookie would stay in the in-app browser, and re-joining in Chrome fails because the student number is unique per exam.
+- **Server backstop**: `storeJoin` and `startExam` reject in-app user agents.
+
 ### E. Exam Import Engines
 1. **Google Forms Import (`App\Http\Controllers\GoogleFormController`)**:
    - **Public Link Parser (No OAuth Required)**: Parses public `docs.google.com/forms/.../viewform` or `forms.gle` links via `FB_PUBLIC_LOAD_DATA_` scraping, extracting questions, choices, images, and scores (defaulting to 1 point).

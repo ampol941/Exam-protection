@@ -11,6 +11,8 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import { useState } from 'react';
 import { useForm } from '@inertiajs/react';
 import { storeJoin } from '@/actions/App/Http/Controllers/ExamController';
+import InAppBrowserGuard from '@/components/exams/InAppBrowserGuard';
+import { useInAppBrowser } from '@/lib/inAppBrowser';
 
 export default function Join({ exam }) {
     const form = useForm({
@@ -18,6 +20,10 @@ export default function Join({ exam }) {
         number: "",
         room: "",
     });
+
+    // เปิดผ่าน Messenger / LINE: ห้ามลงทะเบียน (เซสชันจะติดอยู่ในเบราว์เซอร์ของแอป
+    // ทำให้เปิดต่อใน Chrome/Safari ไม่ได้ เพราะรหัสนักเรียนถูกใช้ไปแล้ว)
+    const inAppBrowser = useInAppBrowser();
 
     const [numberWarning, setNumberWarning] = useState<string | null>(null);
     const [nameWarning, setNameWarning] = useState<string | null>(null);
@@ -30,6 +36,8 @@ export default function Join({ exam }) {
 
     function handleLogin(e: React.FormEvent) {
         e.preventDefault();
+
+        if (inAppBrowser) return;
 
         // ตรวจสอบความถูกต้องเบื้องต้นก่อนส่ง
         if (!form.data.number || !/^[0-9]+$/.test(form.data.number)) {
@@ -260,12 +268,14 @@ export default function Join({ exam }) {
                         size="large"
                         fullWidth
                         sx={{ mt: 1, py: 1.3, fontWeight: 600, fontSize: "1rem" }}
-                        disabled={form.processing || !isNumberValid}
+                        disabled={form.processing || !isNumberValid || !!inAppBrowser}
                     >
                         {form.processing ? "กำลังเข้าร่วม..." : "เข้าร่วม"}
                     </Button>
                 </form>
             </Paper>
+
+            <InAppBrowserGuard kind={inAppBrowser} />
         </Box>
     );
 }
