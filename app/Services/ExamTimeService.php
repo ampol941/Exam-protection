@@ -1,0 +1,88 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\ExamParticipant;
+use App\Models\ExamSession;
+use Carbon\CarbonInterface;
+
+/**
+ * คำนวณเวลาสอบของผู้เข้าสอบแต่ละคน
+ *
+ * เส้นตาย = started_at + เวลาสอบของฟอร์ม + เวลาที่ครูเพิ่ม (ทั้งรอบ + รายคน รวมไม่เกิน MAX_EXTRA_MINUTES)
+ * ค่าทั้งหมดคำนวณสดทุกครั้ง: ครูแก้เวลาสอบหรือเพิ่มเวลาแล้วมีผลทันที
+ */
+class ExamTimeService
+{
+    public const DEFAULT_LIMIT_MINUTES = 60;
+    public const MAX_EXTRA_MINUTES = 30;
+
+    /**
+     * เวลาผ่อนผันหลังหมดเวลา: คำตอบที่ค้างอยู่ในเครื่องตอนเน็ตหลุด (เก็บใน localStorage)
+     * ยังส่งเข้ามาบันทึกได้ภายในช่วงนี้ หลังจากนั้น server ปิดการสอบและไม่รับคำตอบเพิ่ม
+     */
+    public const GRACE_SECONDS = 180;
+
+    public function limitMinutes(ExamSession $exam): int
+    {
+        $exam->loadMissing('form');
+
+        return (int) ($exam->form->time_limit_minutes ?? self::DEFAULT_LIMIT_MINUTES);
+    }
+
+    /**
+     * เวลาที่ได้เพิ่มจริงของผู้เข้าสอบคนนี้ (ทั้งรอบ + รายคน แต่ไม่เกิน 30 นาที)
+     */
+    public function effectiveExtraMinutes(ExamParticipant $participant, ExamSession $exam): int
+    {
+        return min(
+            self::MAX_EXTRA_MINUTES,
+            (int) $exam->extra_minutes + (int) $participant->extra_minutes
+        );
+    }
+
+    /**
+     * เพิ่มเวลาให้ผู้เข้าสอบคนนี้ได้อีกกี่นาที
+     */
+    public function remainingExtensionMinutes(ExamParticipant $participant, ExamSession $exam): int
+    {
+        return max(0, self::MAX_EXTRA_MINUTES - $this->effectiveExtraMinutes($participant, $exam));
+    }
+
+    /**
+     * เพิ่มเวลาให้ทั้งรอบสอบได้อีกกี่นาที
+     */
+    public function remainingExamExtensionMinutes(ExamSession $exam): int
+    {
+        return max(0, self::MAX_EXTRA_MINUTES - (int) $exam->extra_minutes);
+    }
+
+    public function deadline(ExamParticipant $participant, ExamSession $exam): ?CarbonInterface
+    {
+        if (!$participant->started_at) {
+            return null;
+        }
+
+        $minutes = $this->limitMinutes($exam) + $this->effectiveExtraMinutes($participant, $exam);
+
+        return $participant->started_at->copy()->addMinutes($minutes);
+    }
+
+    /**
+     * หมดเวลาแล้วหรือยัง ($graceSeconds = เวลาผ่อนผันหลังเส้นตาย)
+     */
+    public function isOverdue(ExamParticipant $participant, ExamSession $exam, int $graceSeconds = 0): bool
+    {
+        $deadline = $this->deadline($participant, $exam);
+
+        return $deadline !== null && now()->greaterThan($deadline->copy()->addSeconds($graceSeconds));
+    }
+
+    /**
+     * สถานะที่ยังนับเวลาอยู่ (กำลังสอบ / ถูกพักเพราะสงสัยว่าโกง)
+     */
+    public function isInProgress(ExamParticipant $participant): bool
+    {
+        return in_array($participant->status, ['started', 'paused'], true);
+    }
+}

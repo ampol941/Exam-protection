@@ -3,19 +3,19 @@ import AuthLayout from '@/layouts/AuthLayout';
 
 const team = [
     {
-        name: "นายวชิรวิทย์ อาสนะคงอยู่",
+        name: "นายอำพล ชีรัมย์",
         role: "Fullstack Developer",
         img: "/mark.jpg",
         quote: "ผู้พัฒนาเว็บไซต์ ระบบข้อสอบ และระบบป้องกันการทุจริต",
     },
     {
-        name: "นายวันชัย แจ่มแจ้ง",
+        name: "นายสิรภัทร จันทร์หอม",
         role: "System Planner",
         img: "/q.jpg",
         quote: "ผู้วางแผนงาน และให้ข้อเสนอแนะในการพัฒนาระบบ",
     },
     {
-        name: "นายธนกฤต แสงโพธิ์แก้ว",
+        name: "นายทนงศักดิ์ เชื้อนพคุณ",
         role: "Team Member",
         img: "/pond.jpg",
         quote: "สมาชิกในกลุ่มโครงงาน และมีส่วนร่วมในการสนับสนุนการดำเนินงาน",

@@ -22,52 +22,96 @@ import {
     useTheme,
     Divider,
     alpha,
-} from '@mui/material';
+} from "@mui/material";
 import {
     Delete as DeleteIcon,
     Edit as EditIcon,
+    Share as ShareIcon,
+    Monitor as MonitorIcon,
     Warning as WarningIcon,
     Close as CloseIcon,
-    MoreVert as MoreVertIcon,
-} from '@mui/icons-material';
+} from "@mui/icons-material";
 
 import AuthLayout from "@/layouts/AuthLayout";
 import { Link, router } from "@inertiajs/react";
 import { useState, forwardRef } from "react";
 import FormCard from "@/components/forms/list/FormCard";
 import FormSearch from "@/components/forms/list/FormSearch";
+import ShareLinkDialog from "@/components/forms/edit/tabSession/ShareLinkDialog";
 import useFormList from "@/hooks/useFormList";
 import { destroy } from "@/actions/App/Http/Controllers/FormController";
 
-const SlideTransition = forwardRef(function Transition(props, ref) {
+const SlideTransition = forwardRef(function Transition(props: any, ref: any) {
     return <Slide direction="up" ref={ref} {...props} />;
 });
 
-export default function FormListPage({ forms }) {
+export default function FormListPage({ forms }: any) {
     const theme = useTheme();
-    const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+    const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
 
-    const {
-        search,
-        setSearch,
-        loading,
-        handlePageChange,
-    } = useFormList(forms);
+    const { search, setSearch, loading, handlePageChange } = useFormList(forms);
 
-    const [menuAnchor, setMenuAnchor] = useState(null);
-    const [selectedId, setSelectedId] = useState(null);
-    const [selectedTitle, setSelectedTitle] = useState('');
+    const [menuAnchor, setMenuAnchor] = useState<any>(null);
+    const [selectedForm, setSelectedForm] = useState<any>(null);
     const [confirmOpen, setConfirmOpen] = useState(false);
     const [deleting, setDeleting] = useState(false);
 
-    const openMenu = (event, id, title = '') => {
+    const [shareTarget, setShareTarget] = useState<{
+        open: boolean;
+        title: string;
+        link: string;
+        monitorUrl: string;
+    }>({
+        open: false,
+        title: "",
+        link: "",
+        monitorUrl: "",
+    });
+
+    const openMenu = (event: any, id: string, title = "") => {
+        const found = forms.data.find((item: any) => item.id === id) || { id, title };
         setMenuAnchor(event.currentTarget);
-        setSelectedId(id);
-        setSelectedTitle(title);
+        setSelectedForm(found);
     };
 
     const closeMenu = () => {
         setMenuAnchor(null);
+    };
+
+    const handleShareForm = async (formItem: any) => {
+        closeMenu();
+
+        if (formItem?.exam_id) {
+            setShareTarget({
+                open: true,
+                title: formItem.title,
+                link: `${window.location.origin}/exams/${formItem.exam_id}/join`,
+                monitorUrl: `/exams/${formItem.exam_id}/monitor`,
+            });
+            return;
+        }
+
+        try {
+            const res = await fetch(`/forms/${formItem.id}/share`, {
+                method: "GET",
+                headers: {
+                    Accept: "application/json",
+                    "X-Requested-With": "XMLHttpRequest",
+                },
+                credentials: "same-origin",
+            });
+            const data = await res.json();
+            if (data?.exam_id) {
+                setShareTarget({
+                    open: true,
+                    title: formItem.title,
+                    link: `${window.location.origin}/exams/${data.exam_id}/join`,
+                    monitorUrl: `/exams/${data.exam_id}/monitor`,
+                });
+            }
+        } catch (err) {
+            console.error(err);
+        }
     };
 
     const handleDeleteClick = () => {
@@ -82,13 +126,13 @@ export default function FormListPage({ forms }) {
     };
 
     const confirmDelete = () => {
+        if (!selectedForm?.id) return;
         setDeleting(true);
-        router.delete(destroy(selectedId).url, {
+        router.delete(destroy(selectedForm.id).url, {
             onFinish: () => {
                 setDeleting(false);
                 setConfirmOpen(false);
-                setSelectedId(null);
-                setSelectedTitle('');
+                setSelectedForm(null);
             },
         });
     };
@@ -118,8 +162,8 @@ export default function FormListPage({ forms }) {
                             variant="h5"
                             sx={{
                                 fontWeight: 700,
-                                fontSize: { xs: '1.25rem', md: '1.5rem' },
-                                color: 'text.primary',
+                                fontSize: { xs: "1.25rem", md: "1.5rem" },
+                                color: "text.primary",
                             }}
                         >
                             รายการแบบทดสอบทั้งหมด
@@ -129,14 +173,14 @@ export default function FormListPage({ forms }) {
                             sx={{
                                 color: "text.secondary",
                                 mt: 0.5,
-                                fontSize: { xs: '0.875rem', md: '1rem' },
+                                fontSize: { xs: "0.875rem", md: "1rem" },
                             }}
                         >
-                            จัดการแบบทดสอบที่คุณสร้างไว้ทั้งหมดในระบบ
+                            กดปุ่ม "แชร์ลิงก์สอบ" เพื่อรับลิงก์และ QR Code ส่งให้ผู้เข้าสอบได้ทันที
                         </Typography>
                     </Box>
 
-                    <Link href="/forms/create" style={{ textDecoration: 'none' }}>
+                    <Link href="/forms/create" style={{ textDecoration: "none" }}>
                         <Button
                             variant="contained"
                             fullWidth={isMobile}
@@ -146,11 +190,11 @@ export default function FormListPage({ forms }) {
                                 py: { xs: 1.25, md: 1 },
                                 fontWeight: 600,
                                 boxShadow: `0 4px 14px ${alpha(theme.palette.primary.main, 0.35)}`,
-                                '&:hover': {
+                                "&:hover": {
                                     boxShadow: `0 6px 20px ${alpha(theme.palette.primary.main, 0.45)}`,
-                                    transform: 'translateY(-1px)',
+                                    transform: "translateY(-1px)",
                                 },
-                                transition: 'all 0.2s ease-in-out',
+                                transition: "all 0.2s ease-in-out",
                             }}
                         >
                             + เพิ่มแบบทดสอบใหม่
@@ -163,23 +207,22 @@ export default function FormListPage({ forms }) {
             <FormSearch search={search} setSearch={setSearch} />
 
             {/* Content Grid */}
-            <Box sx={{ position: 'relative', minHeight: 200 }}>
-                {/* Loading Overlay */}
+            <Box sx={{ position: "relative", minHeight: 200 }}>
                 <Fade in={loading}>
                     <Box
                         sx={{
-                            position: 'absolute',
+                            position: "absolute",
                             top: 0,
                             left: 0,
                             right: 0,
                             bottom: 0,
                             bgcolor: alpha(theme.palette.background.default, 0.8),
-                            display: 'flex',
-                            justifyContent: 'center',
-                            alignItems: 'center',
+                            display: "flex",
+                            justifyContent: "center",
+                            alignItems: "center",
                             zIndex: 10,
                             borderRadius: 2,
-                            backdropFilter: 'blur(4px)',
+                            backdropFilter: "blur(4px)",
                         }}
                     >
                         <Stack alignItems="center" spacing={2}>
@@ -192,7 +235,6 @@ export default function FormListPage({ forms }) {
                 </Fade>
 
                 <Grid container spacing={{ xs: 2, md: 3 }}>
-                    {/* Empty State */}
                     {forms.data.length === 0 && !loading && (
                         <Grid size={{ xs: 12 }}>
                             <Paper
@@ -200,27 +242,19 @@ export default function FormListPage({ forms }) {
                                 sx={{
                                     py: 8,
                                     px: 3,
-                                    textAlign: 'center',
+                                    textAlign: "center",
                                     borderRadius: 3,
                                     bgcolor: alpha(theme.palette.grey[500], 0.04),
                                     border: `2px dashed ${alpha(theme.palette.grey[500], 0.2)}`,
                                 }}
                             >
-                                <Typography
-                                    variant="h6"
-                                    color="text.secondary"
-                                    sx={{ mb: 1 }}
-                                >
+                                <Typography variant="h6" color="text.secondary" sx={{ mb: 1 }}>
                                     ไม่มีแบบทดสอบ
                                 </Typography>
-                                <Typography
-                                    variant="body2"
-                                    color="text.disabled"
-                                    sx={{ mb: 3 }}
-                                >
+                                <Typography variant="body2" color="text.disabled" sx={{ mb: 3 }}>
                                     เริ่มต้นสร้างแบบทดสอบแรกของคุณ
                                 </Typography>
-                                <Link href="/forms/create" style={{ textDecoration: 'none' }}>
+                                <Link href="/forms/create" style={{ textDecoration: "none" }}>
                                     <Button variant="outlined" sx={{ borderRadius: 2 }}>
                                         + สร้างแบบทดสอบ
                                     </Button>
@@ -229,28 +263,31 @@ export default function FormListPage({ forms }) {
                         </Grid>
                     )}
 
-                    {/* Form Cards */}
-                    {forms.data.map((f, index) => (
+                    {forms.data.map((f: any, index: number) => (
                         <Grid
                             size={{ xs: 12, sm: 6, md: 4 }}
                             key={f.id}
                             sx={{
-                                animation: 'fadeInUp 0.4s ease-out forwards',
+                                animation: "fadeInUp 0.4s ease-out forwards",
                                 animationDelay: `${index * 0.05}s`,
                                 opacity: 0,
-                                '@keyframes fadeInUp': {
+                                "@keyframes fadeInUp": {
                                     from: {
                                         opacity: 0,
-                                        transform: 'translateY(20px)',
+                                        transform: "translateY(20px)",
                                     },
                                     to: {
                                         opacity: 1,
-                                        transform: 'translateY(0)',
+                                        transform: "translateY(0)",
                                     },
                                 },
                             }}
                         >
-                            <FormCard f={f} openMenu={(e) => openMenu(e, f.id, f.title)} />
+                            <FormCard
+                                f={f}
+                                openMenu={(e: any) => openMenu(e, f.id, f.title)}
+                                onShare={handleShareForm}
+                            />
                         </Grid>
                     ))}
                 </Grid>
@@ -263,7 +300,7 @@ export default function FormListPage({ forms }) {
                     justifyContent="center"
                     sx={{
                         my: 4,
-                        '& .MuiPagination-ul': {
+                        "& .MuiPagination-ul": {
                             gap: { xs: 0.5, md: 1 },
                         },
                     }}
@@ -278,7 +315,7 @@ export default function FormListPage({ forms }) {
                         siblingCount={isMobile ? 0 : 1}
                         boundaryCount={1}
                         sx={{
-                            '& .MuiPaginationItem-root': {
+                            "& .MuiPaginationItem-root": {
                                 fontWeight: 500,
                             },
                         }}
@@ -286,62 +323,66 @@ export default function FormListPage({ forms }) {
                 </Stack>
             )}
 
-            {/* Context Menu - ปรับปรุงให้สวยขึ้น */}
+            {/* Context Menu */}
             <Menu
                 anchorEl={menuAnchor}
                 open={Boolean(menuAnchor)}
                 onClose={closeMenu}
                 TransitionComponent={Fade}
-                transformOrigin={{ horizontal: 'right', vertical: 'top' }}
-                anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
+                transformOrigin={{ horizontal: "right", vertical: "top" }}
+                anchorOrigin={{ horizontal: "right", vertical: "bottom" }}
                 slotProps={{
                     paper: {
                         elevation: 3,
                         sx: {
-                            minWidth: 180,
+                            minWidth: 200,
                             borderRadius: 2,
                             mt: 1,
-                            overflow: 'visible',
-                            '&::before': {
-                                content: '""',
-                                display: 'block',
-                                position: 'absolute',
-                                top: 0,
-                                right: 14,
-                                width: 10,
-                                height: 10,
-                                bgcolor: 'background.paper',
-                                transform: 'translateY(-50%) rotate(45deg)',
-                                zIndex: 0,
-                                boxShadow: '-2px -2px 4px rgba(0,0,0,0.05)',
-                            },
                         },
                     },
                 }}
             >
-                <Link
-                    href={`/forms/${selectedId}/edit`}
-                    style={{ textDecoration: "none", color: 'inherit' }}
+                <MenuItem
+                    onClick={() => selectedForm && handleShareForm(selectedForm)}
+                    sx={{ py: 1.25, px: 2, gap: 1.5 }}
                 >
-                    <MenuItem
-                        sx={{
-                            py: 1.5,
-                            px: 2,
-                            gap: 1.5,
-                            '&:hover': {
-                                bgcolor: alpha(theme.palette.primary.main, 0.08),
-                            },
-                        }}
+                    <ListItemIcon sx={{ minWidth: "auto" }}>
+                        <ShareIcon fontSize="small" color="primary" />
+                    </ListItemIcon>
+                    <ListItemText
+                        primary="แชร์ลิงก์สอบ"
+                        primaryTypographyProps={{ variant: "body2", fontWeight: 500 }}
+                    />
+                </MenuItem>
+
+                {selectedForm?.exam_id && (
+                    <Link
+                        href={`/exams/${selectedForm.exam_id}/monitor`}
+                        style={{ textDecoration: "none", color: "inherit" }}
                     >
-                        <ListItemIcon sx={{ minWidth: 'auto' }}>
-                            <EditIcon fontSize="small" color="primary" />
+                        <MenuItem sx={{ py: 1.25, px: 2, gap: 1.5 }}>
+                            <ListItemIcon sx={{ minWidth: "auto" }}>
+                                <MonitorIcon fontSize="small" color="warning" />
+                            </ListItemIcon>
+                            <ListItemText
+                                primary="หน้าคุมสอบ"
+                                primaryTypographyProps={{ variant: "body2", fontWeight: 500 }}
+                            />
+                        </MenuItem>
+                    </Link>
+                )}
+
+                <Link
+                    href={`/forms/${selectedForm?.id}/edit`}
+                    style={{ textDecoration: "none", color: "inherit" }}
+                >
+                    <MenuItem sx={{ py: 1.25, px: 2, gap: 1.5 }}>
+                        <ListItemIcon sx={{ minWidth: "auto" }}>
+                            <EditIcon fontSize="small" color="info" />
                         </ListItemIcon>
                         <ListItemText
-                            primary="แก้ไข"
-                            primaryTypographyProps={{
-                                variant: 'body2',
-                                fontWeight: 500,
-                            }}
+                            primary="แก้ไขข้อสอบ"
+                            primaryTypographyProps={{ variant: "body2", fontWeight: 500 }}
                         />
                     </MenuItem>
                 </Link>
@@ -350,30 +391,28 @@ export default function FormListPage({ forms }) {
 
                 <MenuItem
                     onClick={handleDeleteClick}
-                    sx={{
-                        py: 1.5,
-                        px: 2,
-                        gap: 1.5,
-                        color: 'error.main',
-                        '&:hover': {
-                            bgcolor: alpha(theme.palette.error.main, 0.08),
-                        },
-                    }}
+                    sx={{ py: 1.25, px: 2, gap: 1.5, color: "error.main" }}
                 >
-                    <ListItemIcon sx={{ minWidth: 'auto' }}>
+                    <ListItemIcon sx={{ minWidth: "auto" }}>
                         <DeleteIcon fontSize="small" color="error" />
                     </ListItemIcon>
                     <ListItemText
                         primary="ลบ"
-                        primaryTypographyProps={{
-                            variant: 'body2',
-                            fontWeight: 500,
-                        }}
+                        primaryTypographyProps={{ variant: "body2", fontWeight: 500 }}
                     />
                 </MenuItem>
             </Menu>
 
-            {/* Delete Confirmation Dialog - ปรับปรุงใหม่ */}
+            {/* Share Link Dialog */}
+            <ShareLinkDialog
+                open={shareTarget.open}
+                onClose={() => setShareTarget((prev) => ({ ...prev, open: false }))}
+                link={shareTarget.link}
+                title={shareTarget.title}
+                monitorUrl={shareTarget.monitorUrl}
+            />
+
+            {/* Delete Confirmation Dialog */}
             <Dialog
                 open={confirmOpen}
                 onClose={handleCloseDialog}
@@ -384,93 +423,50 @@ export default function FormListPage({ forms }) {
                     sx: {
                         borderRadius: { xs: 0, sm: 3 },
                         m: { xs: 0, sm: 2 },
-                        position: { xs: 'fixed', sm: 'relative' },
-                        bottom: { xs: 0, sm: 'auto' },
-                        maxHeight: { xs: '70vh', sm: 'calc(100% - 64px)' },
-                        width: { xs: '100%', sm: 'auto' },
-                        borderBottomLeftRadius: { xs: 0, sm: 24 },
-                        borderBottomRightRadius: { xs: 0, sm: 24 },
                     },
                 }}
             >
-                {/* Close Button */}
                 <IconButton
                     aria-label="close"
                     onClick={handleCloseDialog}
                     disabled={deleting}
                     sx={{
-                        position: 'absolute',
+                        position: "absolute",
                         right: 8,
                         top: 8,
-                        color: 'text.secondary',
+                        color: "text.secondary",
                         zIndex: 1,
                     }}
                 >
                     <CloseIcon />
                 </IconButton>
 
-                {/* Warning Icon */}
-                <Box
-                    sx={{
-                        display: 'flex',
-                        justifyContent: 'center',
-                        pt: 4,
-                        pb: 1,
-                    }}
-                >
+                <Box sx={{ display: "flex", justifyContent: "center", pt: 4, pb: 1 }}>
                     <Box
                         sx={{
                             width: 72,
                             height: 72,
-                            borderRadius: '50%',
+                            borderRadius: "50%",
                             bgcolor: alpha(theme.palette.error.main, 0.1),
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            animation: 'pulse 2s ease-in-out infinite',
-                            '@keyframes pulse': {
-                                '0%, 100%': {
-                                    transform: 'scale(1)',
-                                    boxShadow: `0 0 0 0 ${alpha(theme.palette.error.main, 0.4)}`,
-                                },
-                                '50%': {
-                                    transform: 'scale(1.05)',
-                                    boxShadow: `0 0 0 10px ${alpha(theme.palette.error.main, 0)}`,
-                                },
-                            },
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
                         }}
                     >
-                        <WarningIcon
-                            sx={{
-                                fontSize: 36,
-                                color: 'error.main',
-                            }}
-                        />
+                        <WarningIcon sx={{ fontSize: 36, color: "error.main" }} />
                     </Box>
                 </Box>
 
-                <DialogTitle
-                    sx={{
-                        textAlign: 'center',
-                        pt: 2,
-                        pb: 1,
-                        fontWeight: 700,
-                        fontSize: { xs: '1.125rem', sm: '1.25rem' },
-                    }}
-                >
+                <DialogTitle sx={{ textAlign: "center", pt: 2, pb: 1, fontWeight: 700 }}>
                     ยืนยันการลบแบบทดสอบ
                 </DialogTitle>
 
-                <DialogContent sx={{ textAlign: 'center', px: 3 }}>
-                    <Typography
-                        color="text.secondary"
-                        variant="body2"
-                        sx={{ mb: 2 }}
-                    >
+                <DialogContent sx={{ textAlign: "center", px: 3 }}>
+                    <Typography color="text.secondary" variant="body2" sx={{ mb: 2 }}>
                         คุณกำลังจะลบแบบทดสอบนี้
                     </Typography>
 
-                    {selectedTitle && (
+                    {selectedForm?.title && (
                         <Paper
                             elevation={0}
                             sx={{
@@ -480,16 +476,8 @@ export default function FormListPage({ forms }) {
                                 mb: 2,
                             }}
                         >
-                            <Typography
-                                variant="body2"
-                                fontWeight={600}
-                                sx={{
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                    whiteSpace: 'nowrap',
-                                }}
-                            >
-                                "{selectedTitle}"
+                            <Typography variant="body2" fontWeight={600} noWrap>
+                                "{selectedForm.title}"
                             </Typography>
                         </Paper>
                     )}
@@ -498,9 +486,9 @@ export default function FormListPage({ forms }) {
                         variant="caption"
                         color="error"
                         sx={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
                             gap: 0.5,
                         }}
                     >
@@ -509,36 +497,13 @@ export default function FormListPage({ forms }) {
                     </Typography>
                 </DialogContent>
 
-                <DialogActions
-                    sx={{
-                        px: 3,
-                        pb: { xs: 4, sm: 3 },
-                        pt: 2,
-                        flexDirection: { xs: 'column', sm: 'row' },
-                        gap: 1.5,
-                        '& > button': {
-                            m: 0,
-                        },
-                    }}
-                >
+                <DialogActions sx={{ px: 3, pb: 3, pt: 2, gap: 1.5 }}>
                     <Button
                         onClick={handleCloseDialog}
                         disabled={deleting}
                         variant="outlined"
                         fullWidth={isMobile}
-                        sx={{
-                            borderRadius: 2,
-                            py: 1.25,
-                            px: 3,
-                            fontWeight: 600,
-                            order: { xs: 2, sm: 1 },
-                            borderColor: 'divider',
-                            color: 'text.secondary',
-                            '&:hover': {
-                                borderColor: 'text.secondary',
-                                bgcolor: alpha(theme.palette.grey[500], 0.08),
-                            },
-                        }}
+                        sx={{ borderRadius: 2, py: 1.25 }}
                     >
                         ยกเลิก
                     </Button>
@@ -548,20 +513,16 @@ export default function FormListPage({ forms }) {
                         onClick={confirmDelete}
                         disabled={deleting}
                         fullWidth={isMobile}
-                        startIcon={deleting ? <CircularProgress size={18} color="inherit" /> : <DeleteIcon />}
-                        sx={{
-                            borderRadius: 2,
-                            py: 1.25,
-                            px: 3,
-                            fontWeight: 600,
-                            order: { xs: 1, sm: 2 },
-                            boxShadow: deleting ? 'none' : `0 4px 14px ${alpha(theme.palette.error.main, 0.35)}`,
-                            '&:hover': {
-                                boxShadow: `0 6px 20px ${alpha(theme.palette.error.main, 0.45)}`,
-                            },
-                        }}
+                        startIcon={
+                            deleting ? (
+                                <CircularProgress size={18} color="inherit" />
+                            ) : (
+                                <DeleteIcon />
+                            )
+                        }
+                        sx={{ borderRadius: 2, py: 1.25, fontWeight: 600 }}
                     >
-                        {deleting ? 'กำลังลบ...' : 'ลบแบบทดสอบ'}
+                        {deleting ? "กำลังลบ..." : "ลบแบบทดสอบ"}
                     </Button>
                 </DialogActions>
             </Dialog>

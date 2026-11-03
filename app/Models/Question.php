@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Enums\QuestionType;
-use Illuminate\Console\View\Components\Choice;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -19,6 +18,7 @@ class Question extends Model
             'question_type' => QuestionType::class,
         ];
     }
+
     protected $keyType = 'string';
 
     protected $fillable = [
@@ -27,15 +27,19 @@ class Question extends Model
         'question_type',
         'question_answer',
         'description',
+        'image_url',
         'is_required',
         'point',
         'order',
     ];
 
-    public function form(): BelongsTo {
+    public function form(): BelongsTo
+    {
         return $this->belongsTo(Form::class);
     }
-    public function choices(): HasMany {
+
+    public function choices(): HasMany
+    {
         return $this->hasMany(QuestionChoice::class);
     }
 }

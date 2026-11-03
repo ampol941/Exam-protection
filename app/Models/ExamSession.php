@@ -19,7 +19,29 @@ class ExamSession extends Model
         'title',
         'start_date',
         'end_date',
+        'extra_minutes',
+        'results_released_at',
     ];
+
+    protected $attributes = [
+        'extra_minutes' => 0,
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'extra_minutes' => 'integer',
+            'results_released_at' => 'datetime',
+        ];
+    }
+
+    /**
+     * ครูเผยแพร่ผลสอบ/เฉลยแล้ว (ปิดรับผู้เข้าสอบใหม่)
+     */
+    public function resultsReleased(): bool
+    {
+        return $this->results_released_at !== null;
+    }
 
     public function participants(): HasMany
     {

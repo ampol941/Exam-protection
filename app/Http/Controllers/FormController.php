@@ -3,22 +3,38 @@
 namespace App\Http\Controllers;
 
 use App\Models\Form;
-use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 
 class FormController extends Controller
 {
-    private function devLogin()
+    private function ensureUserIsOwner(Form $form)
     {
-        $user = User::find(1);
-        Auth::login($user);
+        if ($form->owner_id != Auth::id()) {
+            abort(403, 'Unauthorized');
+        }
     }
 
-    private function ensureUserIsOwner(Form $form) {
-        if($form->owner_id != Auth::id()) abort(403, 'Unauthorized');
+    /**
+     * สร้างหรือดึง ExamSession หลักของชุดข้อสอบนี้โดยอัตโนมัติ (ไม่ต้องสร้างรอบสอบเอง)
+     */
+    private function ensureDefaultExamSession(Form $form)
+    {
+        $exam = $form->exams()->orderBy('created_at', 'desc')->first();
+
+        if (!$exam) {
+            $exam = $form->exams()->create([
+                'teacher_id' => $form->owner_id,
+                'title' => $form->title,
+                'start_date' => now()->subYear(),
+                'end_date' => now()->addYears(10),
+            ]);
+        }
+
+        return $exam;
     }
 
     private function loadForm(Form $form)
@@ -26,18 +42,69 @@ class FormController extends Controller
         return $form->load([
             'owner:id,name',
             'questions' => function ($q) {
-                $q->select('id', 'form_id', 'question_text as text', 'description', 'is_required as required', 'point', 'order', 'question_type', 'question_answer')
+                $q->select(
+                    'id',
+                    'form_id',
+                    'question_text as text',
+                    'description',
+                    'image_url',
+                    'is_required as required',
+                    'point',
+                    'order',
+                    'question_type',
+                    'question_answer'
+                )
                     ->orderBy('order')
                     ->with([
-                        'choices:id,question_id,choice_text as text,is_correct'
+                        'choices:id,question_id,choice_text as text,is_correct',
                     ]);
-            }
+            },
+        ]);
+    }
+
+    public function share(Form $form)
+    {
+        $this->ensureUserIsOwner($form);
+        $exam = $this->ensureDefaultExamSession($form);
+
+        return response()->json([
+            'exam_id' => $exam->id,
+            'join_url' => url("/exams/{$exam->id}/join"),
+            'monitor_url' => url("/exams/{$exam->id}/monitor"),
+        ]);
+    }
+
+    public function uploadImage(Request $request)
+    {
+        $request->validate([
+            'image' => 'required|image|mimes:jpeg,jpg,png,gif,webp|max:5120',
+        ], [
+            'image.required' => 'กรุณาเลือกไฟล์รูปภาพ',
+            'image.image' => 'ไฟล์ที่อัปโหลดต้องเป็นรูปภาพเท่านั้น',
+            'image.mimes' => 'รองรับเฉพาะไฟล์นามสกุล jpg, jpeg, png, gif, webp',
+            'image.max' => 'ขนาดไฟล์รูปภาพต้องไม่เกิน 5MB',
+        ]);
+
+        $file = $request->file('image');
+        $uploadDir = public_path('uploads/questions');
+
+        if (!is_dir($uploadDir)) {
+            mkdir($uploadDir, 0755, true);
+        }
+
+        $extension = $file->getClientOriginalExtension() ?: 'jpg';
+        $filename = Str::uuid()->toString() . '.' . strtolower($extension);
+        $file->move($uploadDir, $filename);
+
+        return response()->json([
+            'url' => '/uploads/questions/' . $filename,
         ]);
     }
 
     public function show(Form $form)
     {
         $this->ensureUserIsOwner($form);
+
         return Inertia::render('forms/show', [
             'form' => $this->loadForm($form),
         ]);
@@ -53,23 +120,32 @@ class FormController extends Controller
         $validator = Validator::make($request->all(), [
             'title' => 'required|string',
             'description' => 'nullable|string',
+            'shuffle_questions' => 'sometimes|boolean',
+            'shuffle_choices' => 'sometimes|boolean',
+            'time_limit_minutes' => 'sometimes|required|integer|min:1|max:600',
+            'show_score_immediately' => 'sometimes|boolean',
+            'allow_answer_review' => 'sometimes|boolean',
             'questions' => 'required|array|min:1|max:200',
             'questions.*.id' => 'nullable|string|exists:questions,id',
-            'questions.*.type' => 'required|string|in:choice,answer',
+            'questions.*.type' => 'nullable|string|in:choice,answer',
+            'questions.*.question_type' => 'nullable|string|in:choice,answer',
             'questions.*.text' => 'required|string',
             'questions.*.description' => 'nullable|string',
+            'questions.*.image_url' => 'nullable|string|max:2048',
             'questions.*.required' => 'required|boolean',
             'questions.*.point' => 'required|numeric|min:0.1',
             'questions.*.order' => 'required|integer|min:1',
 
             'questions.*.choices' => [
                 'array',
-                'max:6',
+                'max:10',
                 function ($attribute, $value, $fail) use ($request) {
                     preg_match('/questions\.(\d+)\.choices/', $attribute, $matches);
                     $index = $matches[1];
 
-                    $questionType = $request->input("questions.{$index}.question_type");
+                    $questionType = $request->input("questions.{$index}.type")
+                        ?? $request->input("questions.{$index}.question_type")
+                        ?? 'choice';
 
                     if ($questionType === 'choice') {
                         if (empty($value) || count($value) < 2) {
@@ -83,25 +159,22 @@ class FormController extends Controller
             'questions.*.choices.*.is_correct' => 'required_with:questions.*.choices|boolean',
 
             'questions.*.question_answer' => 'nullable|string',
+        ], [
+            'time_limit_minutes.required' => 'กรุณาระบุเวลาสอบ',
+            'time_limit_minutes.integer' => 'เวลาสอบต้องเป็นจำนวนเต็ม (นาที)',
+            'time_limit_minutes.min' => 'เวลาสอบต้องอย่างน้อย 1 นาที',
+            'time_limit_minutes.max' => 'เวลาสอบต้องไม่เกิน 600 นาที',
         ]);
 
         $validator->after(function ($validator) use ($request) {
-            foreach ($request->questions as $i => $q) {
-                $type = $q['type'] ?? 'choice';
+            foreach ($request->questions ?? [] as $i => $q) {
+                $type = $q['type'] ?? $q['question_type'] ?? 'choice';
 
                 if ($type === 'choice') {
-                    if (empty($q['choices']) || !is_array($q['choices'])) {
+                    if (empty($q['choices']) || !is_array($q['choices']) || count($q['choices']) < 2) {
                         $validator->errors()->add(
                             "questions.$i.choices",
-                            "คำถามแบบเลือกตอบต้องมีตัวเลือกอย่างน้อย 2 ตัวเลือก"
-                        );
-                        continue;
-                    }
-
-                    if (count($q['choices']) < 2) {
-                        $validator->errors()->add(
-                            "questions.$i.choices",
-                            "คำถามแบบเลือกตอบต้องมีตัวเลือกอย่างน้อย 2 ตัวเลือก"
+                            'คำถามแบบเลือกตอบต้องมีตัวเลือกอย่างน้อย 2 ตัวเลือก'
                         );
                         continue;
                     }
@@ -113,7 +186,7 @@ class FormController extends Controller
                     if ($correctCount !== 1) {
                         $validator->errors()->add(
                             "questions.$i.choices",
-                            "จำเป็นต้องเลือกตัวเลือกข้อที่ถูกต้อง 1 ข้อ"
+                            'จำเป็นต้องเลือกตัวเลือกข้อที่ถูกต้อง 1 ข้อ'
                         );
                     }
                 }
@@ -125,42 +198,68 @@ class FormController extends Controller
         $form = Form::create([
             'title' => $validated['title'],
             'description' => $validated['description'] ?? null,
+            'shuffle_questions' => $validated['shuffle_questions'] ?? true,
+            'shuffle_choices' => $validated['shuffle_choices'] ?? true,
+            'time_limit_minutes' => $validated['time_limit_minutes'] ?? 60,
+            'show_score_immediately' => $validated['show_score_immediately'] ?? true,
+            'allow_answer_review' => $validated['allow_answer_review'] ?? false,
             'owner_id' => $request->user()->id,
         ]);
 
         foreach ($validated['questions'] as $q) {
-       $type = $q['type'] ?? 'choice';
+            $type = $q['type'] ?? $q['question_type'] ?? 'choice';
+            $point = isset($q['point']) && (float) $q['point'] > 0 ? (float) $q['point'] : 1;
 
             $question = $form->questions()->create([
-                'question_type'            => $type,
-                'question_text'   => $q['text'],
-                'description'     => $q['description'] ?? null,
-                'is_required'     => $q['required'],
-                'point'           => $q['point'],
-                'order'           => $q['order'],
+                'question_type' => $type,
+                'question_text' => $q['text'],
+                'description' => $q['description'] ?? null,
+                'image_url' => !empty($q['image_url']) ? $q['image_url'] : null,
+                'is_required' => $q['required'],
+                'point' => $point,
+                'order' => $q['order'],
                 'question_answer' => $type === 'answer' ? ($q['question_answer'] ?? null) : null,
             ]);
 
             if ($type === 'choice' && !empty($q['choices'])) {
                 $question->choices()->createMany(
-                    array_map(fn($c) => [
+                    array_map(fn ($c) => [
                         'choice_text' => $c['text'],
-                        'is_correct'  => $c['is_correct'],
+                        'is_correct' => (bool) $c['is_correct'],
                     ], $q['choices'])
                 );
             }
         }
 
-        return redirect()->route('forms.index')->with('success', 'สร้างสำเร็จ');
+        // เตรียมลิงก์สอบให้พร้อมใช้งานทันทีเมื่อสร้างชุดข้อสอบเสร็จ
+        $this->ensureDefaultExamSession($form);
+
+        return redirect()->route('forms.index')->with('success', 'สร้างแบบทดสอบและเตรียมลิงก์สอบสำเร็จ');
     }
 
     public function index(Request $request)
     {
-
         $search = $request->search;
-        $forms = Form::where('owner_id', $request->user()->id)->when($search, function ($q) use ($search) {
-            $q->where('title', 'like', "%$search%");
-        })->paginate(30);
+        $forms = Form::where('owner_id', $request->user()->id)
+            ->when($search, function ($q) use ($search) {
+                $q->where('title', 'like', "%$search%");
+            })
+            ->orderBy('created_at', 'desc')
+            ->paginate(30)
+            ->through(function (Form $form) {
+                $exam = $this->ensureDefaultExamSession($form);
+
+                return [
+                    'id' => $form->id,
+                    'title' => $form->title,
+                    'description' => $form->description,
+                    'owner_id' => $form->owner_id,
+                    'created_at' => $form->created_at,
+                    'updated_at' => $form->updated_at,
+                    'exam_id' => $exam->id,
+                    'participants_count' => $exam->participants()->count(),
+                ];
+            });
 
         return Inertia::render('forms/list', [
             'forms' => $forms,
@@ -174,23 +273,32 @@ class FormController extends Controller
         $validator = Validator::make($request->all(), [
             'title' => 'required|string',
             'description' => 'nullable|string',
+            'shuffle_questions' => 'sometimes|boolean',
+            'shuffle_choices' => 'sometimes|boolean',
+            'time_limit_minutes' => 'sometimes|required|integer|min:1|max:600',
+            'show_score_immediately' => 'sometimes|boolean',
+            'allow_answer_review' => 'sometimes|boolean',
             'questions' => 'required|array|min:1|max:200',
             'questions.*.id' => 'nullable|string|exists:questions,id',
-            'questions.*.question_type' => 'required|string|in:choice,answer',
+            'questions.*.question_type' => 'nullable|string|in:choice,answer',
+            'questions.*.type' => 'nullable|string|in:choice,answer',
             'questions.*.text' => 'required|string',
             'questions.*.description' => 'nullable|string',
+            'questions.*.image_url' => 'nullable|string|max:2048',
             'questions.*.required' => 'required|boolean',
             'questions.*.point' => 'required|numeric|min:0.1',
             'questions.*.order' => 'required|integer|min:1',
 
             'questions.*.choices' => [
                 'array',
-                'max:6',
+                'max:10',
                 function ($attribute, $value, $fail) use ($request) {
                     preg_match('/questions\.(\d+)\.choices/', $attribute, $matches);
                     $index = $matches[1];
 
-                    $questionType = $request->input("questions.{$index}.question_type");
+                    $questionType = $request->input("questions.{$index}.question_type")
+                        ?? $request->input("questions.{$index}.type")
+                        ?? 'choice';
 
                     if ($questionType === 'choice') {
                         if (empty($value) || count($value) < 2) {
@@ -204,25 +312,22 @@ class FormController extends Controller
             'questions.*.choices.*.is_correct' => 'required_with:questions.*.choices|boolean',
 
             'questions.*.question_answer' => 'nullable|string',
+        ], [
+            'time_limit_minutes.required' => 'กรุณาระบุเวลาสอบ',
+            'time_limit_minutes.integer' => 'เวลาสอบต้องเป็นจำนวนเต็ม (นาที)',
+            'time_limit_minutes.min' => 'เวลาสอบต้องอย่างน้อย 1 นาที',
+            'time_limit_minutes.max' => 'เวลาสอบต้องไม่เกิน 600 นาที',
         ]);
 
         $validator->after(function ($validator) use ($request) {
-            foreach ($request->questions as $i => $q) {
-             $type = $q['question_type'] ?? 'choice';
+            foreach ($request->questions ?? [] as $i => $q) {
+                $type = $q['question_type'] ?? $q['type'] ?? 'choice';
 
                 if ($type === 'choice') {
-                    if (empty($q['choices']) || !is_array($q['choices'])) {
+                    if (empty($q['choices']) || !is_array($q['choices']) || count($q['choices']) < 2) {
                         $validator->errors()->add(
                             "questions.$i.choices",
-                            "คำถามแบบเลือกตอบต้องมีตัวเลือกอย่างน้อย 2 ตัวเลือก"
-                        );
-                        continue;
-                    }
-
-                    if (count($q['choices']) < 2) {
-                        $validator->errors()->add(
-                            "questions.$i.choices",
-                            "คำถามแบบเลือกตอบต้องมีตัวเลือกอย่างน้อย 2 ตัวเลือก"
+                            'คำถามแบบเลือกตอบต้องมีตัวเลือกอย่างน้อย 2 ตัวเลือก'
                         );
                         continue;
                     }
@@ -234,11 +339,10 @@ class FormController extends Controller
                     if ($correctCount !== 1) {
                         $validator->errors()->add(
                             "questions.$i.choices",
-                            "จำเป็นต้องเลือกตัวเลือกข้อที่ถูกต้อง 1 ข้อ"
+                            'จำเป็นต้องเลือกตัวเลือกข้อที่ถูกต้อง 1 ข้อ'
                         );
                     }
                 }
-
             }
         });
 
@@ -246,23 +350,34 @@ class FormController extends Controller
 
         $form->update([
             'title' => $validated['title'],
-            'description' => $validated['description'],
+            'description' => $validated['description'] ?? null,
+            'shuffle_questions' => $validated['shuffle_questions'] ?? $form->shuffle_questions,
+            'shuffle_choices' => $validated['shuffle_choices'] ?? $form->shuffle_choices,
+            'time_limit_minutes' => $validated['time_limit_minutes'] ?? $form->time_limit_minutes,
+            'show_score_immediately' => $validated['show_score_immediately'] ?? $form->show_score_immediately,
+            'allow_answer_review' => $validated['allow_answer_review'] ?? $form->allow_answer_review,
         ]);
+
+        // อัปเดตชื่อใน ExamSession หลักให้ตรงกับชื่อฟอร์มด้วย
+        $exam = $this->ensureDefaultExamSession($form);
+        $exam->update(['title' => $validated['title']]);
 
         $incomingQuestionIds = [];
 
         foreach ($validated['questions'] as $qData) {
-            $type = $qData['question_type'] ?? 'choice';
+            $type = $qData['question_type'] ?? $qData['type'] ?? 'choice';
+            $point = isset($qData['point']) && (float) $qData['point'] > 0 ? (float) $qData['point'] : 1;
 
             $question = $form->questions()->updateOrCreate(
                 ['id' => $qData['id'] ?? null],
                 [
-                    'question_type'            => $type,
-                    'question_text'   => $qData['text'],
-                    'description'     => $qData['description'],
-                    'point'           => $qData['point'],
-                    'order'           => $qData['order'],
-                    'is_required'     => $qData['required'],
+                    'question_type' => $type,
+                    'question_text' => $qData['text'],
+                    'description' => $qData['description'] ?? null,
+                    'image_url' => !empty($qData['image_url']) ? $qData['image_url'] : null,
+                    'point' => $point,
+                    'order' => $qData['order'],
+                    'is_required' => $qData['required'],
                     'question_answer' => $type === 'answer' ? ($qData['question_answer'] ?? null) : null,
                 ]
             );
@@ -277,7 +392,7 @@ class FormController extends Controller
                         ['id' => $cData['id'] ?? null],
                         [
                             'choice_text' => $cData['text'],
-                            'is_correct'  => $cData['is_correct'],
+                            'is_correct' => (bool) $cData['is_correct'],
                         ]
                     );
 
@@ -298,29 +413,23 @@ class FormController extends Controller
     public function edit(Form $form, Request $request)
     {
         $this->ensureUserIsOwner($form);
-        $search = $request->search;
-
-        $exams = $form->exams()
-            ->select('id', 'form_id', 'teacher_id', 'title', 'start_date', 'end_date')
-            ->withCount('participants')
-            ->when($search, function ($q) use ($search) {
-                $q->where('title', 'like', "%$search%");
-            })
-            ->orderBy('start_date', 'desc')
-            ->paginate(5)
-            ->withQueryString();
+        $exam = $this->ensureDefaultExamSession($form);
 
         return Inertia::render('forms/edit', [
             'formData' => $this->loadForm($form),
-            'exams'    => $exams,
+            'exam' => [
+                'id' => $exam->id,
+                'title' => $exam->title,
+                'participants_count' => $exam->participants()->count(),
+            ],
         ]);
     }
 
-
-
-    public function destroy(Form $form){
+    public function destroy(Form $form)
+    {
         $this->ensureUserIsOwner($form);
         $form->delete();
+
         return redirect()->route('forms.index')->with('success', 'ลบสำเร็จ');
     }
 }

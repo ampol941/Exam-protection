@@ -176,7 +176,7 @@ export default function ErrorPage({ status = 404, message = null }) {
 
 
         <p className="font-prompt mt-10 text-sm text-gray-400">
-          หากปัญหายังคงอยู่ กรุณาติดต่อ LINE ID: ffken1
+          ตรวจพบปัญหา กรุณาติดต่อ LINE ID: ampolexe
 
         </p>
       </div>

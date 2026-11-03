@@ -25,8 +25,22 @@ class ExamParticipant extends Authenticatable
         'status',
         'score',
         'correct',
-        'wrong'
+        'wrong',
+        'extra_minutes',
     ];
+
+    protected $attributes = [
+        'extra_minutes' => 0,
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'started_at' => 'datetime',
+            'finished_at' => 'datetime',
+            'extra_minutes' => 'integer',
+        ];
+    }
 
     public function examSession(): BelongsTo
     {

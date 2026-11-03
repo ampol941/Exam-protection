@@ -1,0 +1,161 @@
+# CLAUDE.md — EyeGuard / FormGuard Project Context
+
+This document provides complete project context, architecture decisions, and commands for **EyeGuard / FormGuard** so you can understand and work on the codebase immediately.
+
+## 1. Project Overview & Tech Stack
+**EyeGuard (FormGuard)** is an online examination and anti-cheat proctoring platform for teachers and students.
+- **Backend**: Laravel 12 (PHP 8.2/8.3), Filament v5 (Admin Panel at `/admin`), Laravel Reverb (WebSockets), Spatie SimpleExcel
+- **Frontend**: Inertia.js v2 + React 19 + TypeScript + Material UI (MUI v7) + Tailwind CSS v4 + Wayfinder
+- **Database**: SQLite (`database/database.sqlite`) or MySQL (`eyeguard`)
+- **External Access**: Frequently tested across mobile devices via Cloudflare Tunnel (`npx cloudflared tunnel --url http://127.0.0.1:8000`)
+
+## 2. Essential Commands
+```bash
+# Start local development server
+php artisan serve --host=0.0.0.0 --port=8000
+
+# Build frontend production assets (REQUIRED when testing via Cloudflare Tunnel)
+npm run build
+
+# Start Vite dev server (for localhost-only development)
+npm run dev
+
+# Start WebSocket server (optional, system has fallback polling)
+php artisan reverb:start
+
+# Clear all Laravel caches
+php artisan optimize:clear
+```
+
+## 3. Core Architecture & Custom Features
+
+### A. Dual Authentication Guards (`config/auth.php`)
+1. **`web` Guard (`App\Models\User`)**: Teachers/Owners who create forms, import exams, and monitor sessions.
+2. **`student` Guard (`App\Models\ExamParticipant`)**: Students taking an exam via a shared link.
+   - Protected by `App\Http\Middleware\EnsureExamStudent`, which verifies both `auth()->guard('student')->check()` and that `$currentStudent->exam_session_id === $examId`.
+
+### B. Direct Exam Sharing (No Manual Scheduling Required)
+- Teachers do **not** need to manually create or schedule exam sessions (`start_date` / `end_date`).
+- `FormController::ensureDefaultExamSession(Form $form)` automatically creates and maintains a default `ExamSession` (10-year window) for every form.
+- `ExamController::ensureExamOpen()` is a no-op so shared links (`/exams/{exam}/join`) are always accessible.
+- **Student Join Validation (`resources/js/pages/exams/join.tsx` & `ExamController::storeJoin`)**:
+  - `number` (Student ID) accepts **digits only (`0-9`)** with a **minimum of 11 digits** (`regex:/^[0-9]{11,}$/`).
+  - Features real-time keystroke blocking, shake animation, and live digit count feedback.
+
+### B2. Authorization
+- Teacher-only exam routes (`monitor`, `kick`, `open`/`close`, `cheat-history`, `cheat/allow`, `cheat/ban`, `export/*`, `DELETE /exams/{exam}`) sit under `auth:web`, and every such `ExamController` action starts with `ensureExamOwner()` / `ensureExamOwnerOfParticipant()`.
+- All `/google/*` routes require `auth:web`. `saveConfig` only accepts `[A-Za-z0-9._-]` because it writes to `.env`.
+- `showExam` hides `question_answer` and `choices.is_correct` before sending questions to students. Do not send answer keys to the student guard.
+- Student answers are saved with bound query-builder updates (`syncAnswersFromPayload`). Never build SQL by string concatenation.
+
+### C. Dual Real-Time Proctoring Engine (`/exams/{exam}/monitor`)
+- **Synchronous Broadcast (`ShouldBroadcastNow`)**: `App\Events\ParticipantUpdated` and `App\Events\ParticipantCheated` implement `ShouldBroadcastNow` to bypass database queues and dispatch immediately.
+- **Crash-Proof Broadcasting (`ExamController::safeBroadcast`)**: All `event(new ParticipantUpdated(...))` calls are wrapped in `safeBroadcast()` with a `try/catch (\Throwable $e)` block so that if Reverb (port 8080) is offline or `BROADCAST_CONNECTION=log` is used, student exam actions never throw a 500 error.
+- **Smart 3-Second Polling Fallback (`resources/js/pages/exams/monitor.tsx`)**: Runs `router.reload({ only: ['participants'] })` every 3 seconds alongside Laravel Echo so the teacher monitor page updates continuously even over single-port Cloudflare Tunnels where WebSockets on port 8080 are unreachable.
+
+### D. Mobile & Desktop Anti-Cheat (`resources/js/pages/exams/show.tsx`)
+- Detects and reports cheat events (`POST /exams/{exam}/cheat`) for:
+  - `tab_switch`: `visibilitychange` (`document.hidden`), `pagehide`
+  - `window_blur`: `window.onblur` (floating windows, notification shade, app switcher)
+  - `screen_resize_split`: `visualViewport` / window resize > 25% of screen height/width (split-screen multitasking on Android/iPad)
+  - `exit_fullscreen`: Fullscreen API exit on supported devices
+- Includes a 1.5s grace period during initial exam start and page refresh to avoid false positives.
+
+### D2. Per-Student Shuffling (Anti-Copy)
+- Controlled per form by `forms.shuffle_questions` and `forms.shuffle_choices` (both default `true`). Teachers toggle them in `resources/js/components/forms/ShuffleSettings.tsx`, which is shown on the create and edit pages. With `shuffle_questions` off, questions follow `questions.order`.
+- **Question order**: assigned once per participant by `ExamController::assignQuestions()` (used by `startExam` and `allowCheat`) and stored in `exam_participant_questions.order`.
+- **Choice order**: `App\Services\ChoiceShuffler` reorders choices in `showExam`, seeded by `participant_id|question_id`. Each student gets a different order that stays the same on refresh, and nothing is stored in the DB. Grading uses choice IDs, so the display order never affects scores.
+  - "All/none of the above" style choices (`ถูกทุกข้อ`, `ไม่มีข้อใดถูก`, `All of the above`, ...) stay pinned last.
+  - Questions with choices that refer to other choices by position (`ก และ ข`, `ข้อ 1 และ 3`, `Both A and B`) are not shuffled.
+  - `show.tsx` labels choices ก. ข. ค. ง. by displayed position, so neighbours saying "ตอบ ข" point to different answers.
+
+### D3. Exam Time Limit & Extensions
+- `forms.time_limit_minutes` defaults to **60**. Teachers set it with `resources/js/components/forms/TimeLimitSetting.tsx` (1–600 minutes).
+- The clock starts at `exam_participants.started_at`, which is set on the first `startExam` and never reset.
+- Teachers can add time to the whole session (`exam_sessions.extra_minutes`) or to one student (`exam_participants.extra_minutes`). The combined extra is **capped at 30 minutes per student**.
+  - Routes: `POST /exams/{exam}/extend-time` and `POST /exams/{exam}/extend-time/{participant}`.
+  - UI: `ExtendTimeDialog.tsx` on the monitor page.
+- `App\Services\ExamTimeService` computes deadlines live: `started_at + limit + min(30, exam extra + participant extra)`. Changing the limit or extra time takes effect immediately.
+- **Server-side enforcement** (`ExamController`):
+  - `showExam`/`startExam` finalize overdue students.
+  - `autosave`/`submit` reject new answers after `GRACE_SECONDS` (**180s**) past the deadline; `showExam`/`startExam` also wait out the grace so answers queued offline can still be flushed.
+  - After the deadline, submit no longer requires every question to be answered.
+  - `monitor` and exports sweep abandoned overdue students via `finalizeOverdueParticipants()`.
+- **Client** (`show.tsx`):
+  - Counts down with a server clock offset (`server_now`).
+  - Polls `GET /exams/{exam}/time` every 15s to pick up extensions and shows a notice.
+  - Auto-posts `force-submit` with the latest answers at 0.
+  - The monitor page shows a live "เวลาที่เหลือ" column (`RemainingTime.tsx`).
+
+### D4. Offline-Safe Answers (`show.tsx`)
+- **Autosave**: `POST /exams/{exam}/autosave` is called with `fetch` and always returns JSON (`saved`, `status`, `deadline`, ...). It is idempotent, so the client may resend.
+- **Local queue**: unsent answers (pending and in-flight) are mirrored to `localStorage` under `eyeguard:exam:{examId}:{studentId}:pending`. On page load, server answers are overlaid with the local queue (local wins), and the queue is resent.
+- **Retries**:
+  - Backoff is 2s → 30s and never gives up.
+  - Sync is triggered on `online`, on `visibilitychange`, and by a 10s heartbeat.
+  - On `pagehide`, a `keepalive` fetch sends what is left.
+- **Error statuses**:
+  - 401 JSON (session lost, from `EnsureExamStudent` when `expectsJson()`) and 403 (banned) stop auto-retry but keep the answers locally.
+  - 422 drops that batch.
+- **Submit / force-submit** use `submitReliably()`. Inertia does not call `onError` on network failure and cancels a visit when another starts, so it retries from `onFinish`/`onCancel` until it reaches `exams/result`.
+- Never switch autosave back to `router.post`: it bypasses `onError` on network loss and reloads the whole exam page on every save.
+
+### D5. Result & Answer-Key Visibility
+- **Form settings**: `forms.show_score_immediately` (default `true`) and `forms.allow_answer_review` (default `false`), edited via `resources/js/components/forms/ResultVisibilitySettings.tsx`.
+- **Release**: the teacher presses "เผยแพร่ผลสอบ" on the monitor (`POST /exams/{exam}/release-results`), which sets `exam_sessions.results_released_at`.
+  - **Refused while anyone is in progress** (`started`/`paused`).
+  - **After release**, `storeJoin` refuses new students and `startExam` refuses students who have not started, so early finishers cannot leak the key to anyone still able to sit the exam.
+  - `POST /exams/{exam}/hide-results` undoes the release.
+- **`showResult`**:
+  - The score is sent only if `show_score_immediately || released`.
+  - Per-question review (`buildAnswerReview()`: choices with `is_correct`/`selected`, text answers with the key) is sent only if `allow_answer_review && released`.
+  - The answer key never appears in props before release.
+- **`result.tsx`**:
+  - Polls every 20s while waiting for release.
+  - The review shows choices in the student's own shuffled order with ก. ข. ค. ง. labels.
+  - The review has a name/number/room watermark, no text selection or context menu, and is hidden when printing.
+
+### D6. Manual Grading (Essay / `question_type = answer`)
+- **Single source of truth**: `App\Services\GradingService`. It is used for submit scoring (`ExamController::calculateScore`), the result review, the grading page, and all Excel exports.
+  - **choice**: correct = full points; wrong/unanswered = 0.
+  - **answer**: the teacher's `awarded_points` always wins (0..max, partial allowed). Otherwise an exact match (case/space-insensitive) gets full points, and anything else is `pending` (0 until graded).
+- **Columns**:
+  - `exam_participant_questions`: `awarded_points`, `feedback`, `graded_by`, `graded_at`; `question_answer` is now `text`.
+  - `exam_participants.score` is `decimal(8,2)`.
+- **Grading page** `GET /exams/{exam}/grading?participant=` (`App\Http\Controllers\GradingController`, `resources/js/pages/exams/grading.tsx`):
+  - Shows one student at a time, with quick 0 / half / full buttons, a points field, and feedback.
+  - Has "save & next pending student".
+  - `POST /exams/{exam}/grading/{participant}` saves and recomputes the total. Sending `points: null` reverts to auto-grading.
+  - Only finished students and only `answer`-type items can be graded.
+- **Elsewhere**:
+  - The monitor shows a "ตรวจข้อเขียน" button with a pending badge (`resultSettings.pending_grading_count`), and the release dialog warns about ungraded answers.
+  - Students see per-question points and feedback in the review after release.
+- **Excel caveat**: `SimpleExcelWriter::toBrowser()` calls `exit`, so feature tests must not hit export routes in-process.
+
+### E. Exam Import Engines
+1. **Google Forms Import (`App\Http\Controllers\GoogleFormController`)**:
+   - **Public Link Parser (No OAuth Required)**: Parses public `docs.google.com/forms/.../viewform` or `forms.gle` links via `FB_PUBLIC_LOAD_DATA_` scraping, extracting questions, choices, images, and scores (defaulting to 1 point).
+   - **OAuth Mode + Dynamic Config (`GoogleConfigDialog.tsx`)**: Allows teachers to input Google Client ID & Secret directly from the UI if they want to import private forms with answer keys via Google Forms API.
+2. **Microsoft Word (`.docx`) Import (`App\Services\WordExamParserService` & `WordImportController`)**:
+   - Parses `.docx` files (`word/document.xml` + `word/_rels/document.xml.rels`).
+   - Supports multi-line and inline choices (`ก. ข. ค. ง.`, `A. B. C. D.`, `1) 2) 3) 4)`).
+   - Detects answer keys via bold/highlighted choices, inline `เฉลย:`, or trailing answer tables.
+   - Extracts embedded images universally across DrawingML (`<a:blip>`), VML (`<v:imagedata>`), and Word Shapes into `public/uploads/questions/`.
+
+### F. Cloudflare Tunnel & Mobile Blank-Screen Protection
+- **`App\Providers\AppServiceProvider`**:
+  - Automatically forces `URL::forceScheme('https')` and disables `public/hot` (`Vite::useHotFile(storage_path('hot_disabled'))`) when accessed via Cloudflare Tunnel or non-localhost domains, preventing Mixed Content errors and mobile white-screen bugs.
+  - CSRF is **enforced on all routes** (no exemptions). Raw `fetch()` calls must spread `csrfHeaders()` from `resources/js/lib/csrf.ts`, which reads the fresh `XSRF-TOKEN` cookie (the `<meta name="csrf-token">` goes stale after login in Inertia). Inertia `router.*` calls handle CSRF automatically.
+- **`bootstrap/app.php`**:
+  - Configures `$middleware->trustProxies(at: '*')`.
+
+## 4. Key Directory Map
+- `app/Http/Controllers/ExamController.php` — Student join, exam taking, autosave, anti-cheat logging, grading, teacher monitor, and Excel export.
+- `app/Http/Controllers/FormController.php` — Form CRUD, image upload, auto `ExamSession` provisioning, and link sharing.
+- `app/Http/Controllers/GoogleFormController.php` — Public & OAuth Google Form importer.
+- `app/Http/Controllers/WordImportController.php` & `app/Services/WordExamParserService.php` — Word `.docx` exam & image parser.
+- `resources/js/pages/exams/join.tsx` — Student registration page (11-digit numeric validation).
+- `resources/js/pages/exams/show.tsx` — Student exam-taking interface with anti-cheat sensors & autosave queue.
+- `resources/js/pages/exams/monitor.tsx` — Real-time teacher proctoring dashboard (Echo + 3s auto-sync).
+- `resources/js/pages/forms/list.tsx` & `edit.tsx` — Form management, Word/Google import dialogs, and QR Code share modal.
+- `resources/views/privacy-policy.blade.php` & `terms-of-service.blade.php` — Public legal pages using `resources/views/layouts/app.blade.php`.

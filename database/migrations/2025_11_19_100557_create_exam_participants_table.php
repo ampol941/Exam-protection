@@ -17,7 +17,7 @@ return new class extends Migration
             $table->string('name');
             $table->string('number');
             $table->string('room');
-            $table->uuid('token')->default(DB::raw('(UUID())'));
+            $table->uuid('token')->nullable();
             $table->dateTime('started_at')->nullable();
             $table->dateTime('finished_at')->nullable();
             $table->enum('status', ['not_started', 'started', 'finished', 'banned', 'paused'])->default('not_started');

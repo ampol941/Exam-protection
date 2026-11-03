@@ -156,7 +156,7 @@ export default function LandingPage() {
                     bgcolor: "white",
                     borderBottom: "1px solid #e0e0e0",
                 }}
-            >
+            > 
                 <Toolbar
                     sx={{
                         justifyContent: "space-between",

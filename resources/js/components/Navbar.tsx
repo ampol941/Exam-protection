@@ -10,31 +10,29 @@ import {
     ListItem,
     ListItemButton,
     ListItemText,
-} from "@mui/material";
-import MenuIcon from "@mui/icons-material/Menu";
-import LogoutIcon from "@mui/icons-material/Logout";
-import { usePage, Link, router } from "@inertiajs/react";
-import { useState } from "react";
-import { logout } from '@/routes/auth';
-import {
     Dialog,
     DialogTitle,
     DialogContent,
-    DialogActions
+    DialogActions,
 } from "@mui/material";
+import MenuIcon from "@mui/icons-material/Menu";
+import LogoutIcon from "@mui/icons-material/Logout";
+import HomeRoundedIcon from "@mui/icons-material/HomeRounded";
+import { usePage, Link, router } from "@inertiajs/react";
+import { useState } from "react";
+import { logout } from "@/routes/auth";
 import { profile } from "@/routes/auth/update";
 
 export default function Navbar() {
     const [open, setOpen] = useState(false);
-    const { auth } = usePage().props;
+    const { auth } = usePage().props as any;
     const user = auth?.user;
     const [confirmOpen, setConfirmOpen] = useState(false);
 
     const handleLogout = () => router.post(logout().url);
 
     const menuItems = [
-        { label: "สร้างแบบทดสอบ", href: "/forms" },
-        // { label: "ผู้จัดทำ", href: "/about" },
+        { label: "กลับไปหน้าหลัก", href: "/forms" },
     ];
 
     return (
@@ -56,7 +54,6 @@ export default function Navbar() {
                         height: 72,
                     }}
                 >
-
                     <Link href="/forms" style={{ textDecoration: "none", color: "inherit" }}>
                         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                             <img
@@ -75,7 +72,6 @@ export default function Navbar() {
                         </Box>
                     </Link>
 
-
                     <Box
                         sx={{
                             display: { xs: "none", md: "flex" },
@@ -88,14 +84,20 @@ export default function Navbar() {
                                 key={item.href}
                                 component={Link}
                                 href={item.href}
+                                variant="outlined"
+                                startIcon={<HomeRoundedIcon />}
                                 sx={{
-                                    fontWeight: 500,
-                                    color: "#444",
+                                    fontWeight: 600,
+                                    color: "#1976d2",
+                                    borderColor: "rgba(25, 118, 210, 0.35)",
+                                    borderRadius: 2,
+                                    px: 2,
+                                    py: 0.75,
                                     textTransform: "none",
-                                    fontSize: "1rem",
+                                    fontSize: "0.95rem",
                                     "&:hover": {
-                                        color: "#1976d2",
-                                        backgroundColor: "transparent",
+                                        borderColor: "#1976d2",
+                                        backgroundColor: "rgba(25, 118, 210, 0.06)",
                                     },
                                 }}
                             >
@@ -104,9 +106,8 @@ export default function Navbar() {
                         ))}
 
                         {user && (
-
                             <Box sx={{ display: "flex", alignItems: "center", ml: 2, gap: 1 }}>
-                                <Link href={profile().url}>
+                                <Link href={profile().url} style={{ textDecoration: "none", color: "inherit" }}>
                                     <Box sx={{ textAlign: "right", lineHeight: 1.2 }}>
                                         <Typography sx={{ fontWeight: 600, fontSize: "0.95rem" }}>
                                             {user.name}
@@ -122,9 +123,7 @@ export default function Navbar() {
                                 >
                                     <LogoutIcon fontSize="small" />
                                 </IconButton>
-
                             </Box>
-
                         )}
                     </Box>
 
@@ -135,14 +134,13 @@ export default function Navbar() {
                         <MenuIcon sx={{ fontSize: 30 }} />
                     </IconButton>
                 </Toolbar>
-            </AppBar >
+            </AppBar>
 
-            < Drawer anchor="left" open={open} onClose={() => setOpen(false)
-            }>
+            <Drawer anchor="left" open={open} onClose={() => setOpen(false)}>
                 <Box sx={{ width: 240 }}>
                     <List>
                         {user && (
-                            <Link href={profile().url}>
+                            <Link href={profile().url} style={{ textDecoration: "none", color: "inherit" }}>
                                 <Box sx={{ p: 2, pb: 1 }}>
                                     <Typography sx={{ fontWeight: 700 }}>{user.name}</Typography>
                                     <Typography sx={{ color: "gray", fontSize: "0.85rem" }}>
@@ -150,7 +148,6 @@ export default function Navbar() {
                                     </Typography>
                                 </Box>
                             </Link>
-
                         )}
 
                         {menuItems.map((item) => (
@@ -160,6 +157,10 @@ export default function Navbar() {
                                     href={item.href}
                                     onClick={() => setOpen(false)}
                                 >
+                                    <HomeRoundedIcon
+                                        fontSize="small"
+                                        style={{ marginRight: 10, color: "#1976d2" }}
+                                    />
                                     <ListItemText primary={item.label} />
                                 </ListItemButton>
                             </ListItem>
@@ -168,37 +169,31 @@ export default function Navbar() {
                         {user && (
                             <ListItem disablePadding>
                                 <ListItemButton onClick={() => setConfirmOpen(true)}>
-                                    <LogoutIcon fontSize="small" style={{ marginRight: 10, color: "#d32f2f" }} />
+                                    <LogoutIcon
+                                        fontSize="small"
+                                        style={{ marginRight: 10, color: "#d32f2f" }}
+                                    />
                                     <ListItemText primary="ออกจากระบบ" />
                                 </ListItemButton>
-
                             </ListItem>
                         )}
                     </List>
                 </Box>
-            </Drawer >
+            </Drawer>
+
             <Dialog open={confirmOpen} onClose={() => setConfirmOpen(false)}>
                 <DialogTitle>ยืนยันการออกจากระบบ</DialogTitle>
 
-                <DialogContent>
-                    คุณต้องการออกจากระบบใช่หรือไม่?
-                </DialogContent>
+                <DialogContent>คุณต้องการออกจากระบบใช่หรือไม่?</DialogContent>
 
                 <DialogActions>
-                    <Button onClick={() => setConfirmOpen(false)}>
-                        ยกเลิก
-                    </Button>
+                    <Button onClick={() => setConfirmOpen(false)}>ยกเลิก</Button>
 
-                    <Button
-                        onClick={handleLogout}
-                        color="error"
-                        variant="contained"
-                    >
+                    <Button onClick={handleLogout} color="error" variant="contained">
                         ออกจากระบบ
                     </Button>
                 </DialogActions>
             </Dialog>
-
         </>
     );
 }

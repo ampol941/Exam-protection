@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo, forwardRef } from "react";
 import {
+    Alert,
     Box,
     Typography,
     Chip,
@@ -71,8 +72,17 @@ import AuthLayout from '@/layouts/AuthLayout';
 import { ExamStatsCard } from '@/components/exams/ExamStatsCard';
 import { allowCheat } from '@/actions/App/Http/Controllers/ExamController';
 import { banCheat } from '@/actions/App/Http/Controllers/ExamController';
+import { exportMethod } from "@/actions/App/Http/Controllers/ExamController";
 import { kick } from "@/actions/App/Http/Controllers/ExamController";
 import ExportDialog from '@/components/exams/ExportDialog';
+import RemainingTime from '@/components/exams/RemainingTime';
+import ExtendTimeDialog from '@/components/exams/ExtendTimeDialog';
+import { extendExamTime, extendParticipantTime, releaseResults, hideResults } from '@/actions/App/Http/Controllers/ExamController';
+import PublishIcon from '@mui/icons-material/Publish';
+import RateReviewIcon from '@mui/icons-material/RateReview';
+import { index as gradingIndex } from '@/actions/App/Http/Controllers/GradingController';
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
+import AlarmAddIcon from '@mui/icons-material/AlarmAdd';
 
 const SlideTransition = forwardRef(function Transition(props, ref) {
     return <Slide direction="up" ref={ref} {...props} />;
@@ -255,6 +265,25 @@ function ParticipantCard({ row, exam, onAction, onViewCheat }) {
 
                     {/* Action Buttons */}
                     <Stack spacing={1}>
+                        {(row.status === "started" || row.status === "paused") && (
+                            <Stack direction="row" spacing={1} alignItems="center">
+                                <RemainingTime
+                                    deadline={row.deadline}
+                                    status={row.status}
+                                    extraMinutes={row.extra_minutes_effective}
+                                />
+                                <Button
+                                    fullWidth
+                                    variant="outlined"
+                                    startIcon={<AlarmAddIcon />}
+                                    onClick={() => onAction("extend", row)}
+                                    disabled={(row.extension_remaining ?? 0) < 1}
+                                    sx={{ borderRadius: 2 }}
+                                >
+                                    เพิ่มเวลา
+                                </Button>
+                            </Stack>
+                        )}
                         <Button
                             fullWidth
                             variant="contained"
@@ -310,7 +339,7 @@ function ParticipantCard({ row, exam, onAction, onViewCheat }) {
     );
 }
 
-export default function Monitor({ exam, participants, filters }) {
+export default function Monitor({ exam, participants, filters, timeSettings, resultSettings }: any) {
     const theme = useTheme();
     const isMobile = useMediaQuery(theme.breakpoints.down('md'));
     const isSmall = useMediaQuery(theme.breakpoints.down('sm'));
@@ -324,6 +353,78 @@ export default function Monitor({ exam, participants, filters }) {
     const [exportDialogOpen, setExportDialogOpen] = useState(false);
     const [loading, setLoading] = useState(false);
     const [actionLoading, setActionLoading] = useState(false);
+
+    // ===== เพิ่มเวลาสอบ =====
+    const clockOffset = useMemo(
+        () => (timeSettings?.server_now ? Date.parse(timeSettings.server_now) - Date.now() : 0),
+        [timeSettings?.server_now]
+    );
+    const [extendTarget, setExtendTarget] = useState<any>(null); // { all: true } | participant row
+    const [extendLoading, setExtendLoading] = useState(false);
+    const [extendError, setExtendError] = useState<string | null>(null);
+
+    function openExtend(target: any) {
+        setExtendError(null);
+        setExtendTarget(target);
+    }
+
+    function submitExtend(minutes: number) {
+        if (!extendTarget) return;
+        const url = extendTarget.all
+            ? extendExamTime(exam.id).url
+            : extendParticipantTime([exam.id, extendTarget.id]).url;
+
+        setExtendLoading(true);
+        router.post(url, { minutes }, {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: (page: any) => {
+                if (page?.props?.participants) {
+                    setRows(page.props.participants);
+                }
+                setExtendTarget(null);
+            },
+            onError: (errors: any) => setExtendError(errors?.minutes || 'เพิ่มเวลาไม่สำเร็จ'),
+            onFinish: () => setExtendLoading(false),
+        });
+    }
+
+    // ===== เผยแพร่ผลสอบ / เฉลย =====
+    const resultsReleased = !!resultSettings?.released_at;
+    const [releaseOpen, setReleaseOpen] = useState(false);
+    const [releaseLoading, setReleaseLoading] = useState(false);
+    const [releaseError, setReleaseError] = useState<string | null>(null);
+
+    function submitRelease() {
+        setReleaseLoading(true);
+        setReleaseError(null);
+        router.post(
+            resultsReleased ? hideResults(exam.id).url : releaseResults(exam.id).url,
+            {},
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: (page: any) => {
+                    const err = page?.props?.errors?.release;
+                    if (err) {
+                        setReleaseError(err);
+                        return;
+                    }
+                    setReleaseOpen(false);
+                },
+                onError: (errors: any) => setReleaseError(errors?.release || 'ดำเนินการไม่สำเร็จ'),
+                onFinish: () => setReleaseLoading(false),
+            }
+        );
+    }
+
+    function handleCardAction(type: string, row: any) {
+        if (type === "extend") {
+            openExtend(row);
+            return;
+        }
+        openConfirm(type, row);
+    }
     const [confirmAction, setConfirmAction] = useState<null | {
         type: "kick" | "allow" | "block";
         student: any;
@@ -403,22 +504,58 @@ export default function Monitor({ exam, participants, filters }) {
     }
 
     useEffect(() => {
-        Echo.private(`exam.${exam.id}`)
-            .listen(".ParticipantUpdated", (e) => {
-                const p = e.participant;
-                setRows(prev => {
-                    const exists = prev.data.find(s => s.id === p.id);
-                    return {
-                        ...prev,
-                        data: exists
-                            ? prev.data.map(s => s.id === p.id ? { ...s, ...p } : s)
-                            : [p, ...prev.data],
-                    };
+        // 1. WebSocket Real-time listener
+        try {
+            Echo.private(`exam.${exam.id}`)
+                .listen(".ParticipantUpdated", (e: any) => {
+                    const p = e.participant;
+                    setRows((prev: any) => {
+                        const exists = prev.data.find((s: any) => s.id === p.id);
+                        return {
+                            ...prev,
+                            data: exists
+                                ? prev.data.map((s: any) => (s.id === p.id ? { ...s, ...p } : s))
+                                : [p, ...prev.data],
+                        };
+                    });
+                })
+                .listen(".ParticipantCheated", (e: any) => {
+                    const p = e.participant;
+                    setRows((prev: any) => {
+                        const exists = prev.data.find((s: any) => s.id === p.id);
+                        return {
+                            ...prev,
+                            data: exists
+                                ? prev.data.map((s: any) => (s.id === p.id ? { ...s, ...p, status: "paused" } : s))
+                                : [p, ...prev.data],
+                        };
+                    });
                 });
-            })
-            .listen("ParticipantCheated", (e) => {
+        } catch (err) {
+            console.error("Echo connection error:", err);
+        }
+
+        // 2. Smart Polling Fallback ทุก 3 วินาที เพื่อให้หน้าจอคุมสอบอัปเดตตลอดเวลา 100% แม้ WebSocket หลุดหรือไม่ทำงาน
+        const pollInterval = setInterval(() => {
+            router.reload({
+                only: ["participants", "resultSettings"],
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: (page: any) => {
+                    if (page?.props?.participants) {
+                        setRows(page.props.participants);
+                    }
+                },
             });
-    }, []);
+        }, 3000);
+
+        return () => {
+            clearInterval(pollInterval);
+            try {
+                Echo.leave(`exam.${exam.id}`);
+            } catch (e) {}
+        };
+    }, [exam.id]);
 
     function openConfirm(type, student) {
         setConfirmAction({ type, student });
@@ -522,6 +659,21 @@ export default function Monitor({ exam, participants, filters }) {
                     label={statusLabel(row.status)}
                     color={statusColor(row.status)}
                     sx={{ fontWeight: 600 }}
+                />
+            ),
+        },
+        {
+            field: "deadline",
+            headerName: "เวลาที่เหลือ",
+            width: 150,
+            filterable: false,
+            sortable: false,
+            renderCell: ({ row }) => (
+                <RemainingTime
+                    deadline={row.deadline}
+                    status={row.status}
+                    extraMinutes={row.extra_minutes_effective}
+                    clockOffset={clockOffset}
                 />
             ),
         },
@@ -637,6 +789,26 @@ export default function Monitor({ exam, participants, filters }) {
             filterable: false,
             renderCell: ({ row }) => (
                 <Stack direction="row" spacing={0.5}>
+                    {(row.status === "started" || row.status === "paused") && (
+                        <Tooltip title={(row.extension_remaining ?? 0) < 1 ? "เพิ่มเวลาครบแล้ว" : "เพิ่มเวลา"}>
+                            <span>
+                                <IconButton
+                                    size="small"
+                                    color="primary"
+                                    disabled={(row.extension_remaining ?? 0) < 1}
+                                    onClick={() => openExtend(row)}
+                                    sx={{
+                                        bgcolor: alpha(theme.palette.primary.main, 0.1),
+                                        '&:hover': {
+                                            bgcolor: alpha(theme.palette.primary.main, 0.2),
+                                        },
+                                    }}
+                                >
+                                    <AlarmAddIcon fontSize="small" />
+                                </IconButton>
+                            </span>
+                        </Tooltip>
+                    )}
                     <Tooltip title="ปลดออก">
                         <IconButton
                             size="small"
@@ -690,7 +862,7 @@ export default function Monitor({ exam, participants, filters }) {
                 </Stack>
             ),
         },
-    ], [theme]);
+    ], [theme, clockOffset]);
 
     return (
         <AuthLayout mode={1}>
@@ -742,6 +914,89 @@ export default function Monitor({ exam, participants, filters }) {
                         </Box>
                     </Stack>
 
+                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                        <Chip
+                            size="small"
+                            color="success"
+                            variant="outlined"
+                            icon={<Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "success.main", ml: 1, animation: "pulse 1.5s infinite" }} />}
+                            label="อัปเดตสดอัตโนมัติ"
+                            sx={{ fontWeight: 600, bgcolor: "rgba(46, 125, 50, 0.06)" }}
+                        />
+                        <Tooltip title="รีเฟรชข้อมูลทันที">
+                            <IconButton
+                                size="small"
+                                onClick={() => {
+                                    router.reload({
+                                        only: ["participants", "resultSettings"],
+                                        preserveScroll: true,
+                                        preserveState: true,
+                                        onSuccess: (page: any) => {
+                                            if (page?.props?.participants) {
+                                                setRows(page.props.participants);
+                                            }
+                                        },
+                                    });
+                                }}
+                                sx={{ border: "1px solid #e0e0e0", bgcolor: "#fff" }}
+                            >
+                                <RefreshIcon fontSize="small" />
+                            </IconButton>
+                        </Tooltip>
+                    </Stack>
+
+                    <Stack direction="row" spacing={1} alignItems="center">
+                        <Chip
+                            size="small"
+                            color="warning"
+                            variant="outlined"
+                            label={`เวลาสอบ ${timeSettings?.time_limit_minutes ?? 60} นาที${timeSettings?.extra_minutes ? ` (+${timeSettings.extra_minutes} ทั้งห้อง)` : ''}`}
+                            sx={{ fontWeight: 600 }}
+                        />
+                        {resultSettings?.has_answer_questions && (
+                            <Badge badgeContent={resultSettings?.pending_grading_count ?? 0} color="warning" max={999}>
+                                <Button
+                                    component={Link}
+                                    href={gradingIndex(exam.id).url}
+                                    variant="outlined"
+                                    startIcon={<RateReviewIcon />}
+                                    sx={{ borderRadius: 2, whiteSpace: 'nowrap' }}
+                                >
+                                    ตรวจข้อเขียน
+                                </Button>
+                            </Badge>
+                        )}
+                        <Tooltip
+                            title={
+                                resultsReleased
+                                    ? 'นักเรียนเห็นผลสอบแล้ว และระบบปิดรับผู้เข้าสอบใหม่'
+                                    : 'ให้นักเรียนเห็นคะแนน/เฉลยตามที่ตั้งค่าไว้ และปิดรับผู้เข้าสอบใหม่'
+                            }
+                        >
+                            <Button
+                                variant={resultsReleased ? "outlined" : "contained"}
+                                color={resultsReleased ? "inherit" : "success"}
+                                startIcon={resultsReleased ? <VisibilityOffIcon /> : <PublishIcon />}
+                                onClick={() => {
+                                    setReleaseError(null);
+                                    setReleaseOpen(true);
+                                }}
+                                sx={{ borderRadius: 2, whiteSpace: 'nowrap', boxShadow: 'none' }}
+                            >
+                                {resultsReleased ? 'ยกเลิกเผยแพร่' : 'เผยแพร่ผลสอบ'}
+                            </Button>
+                        </Tooltip>
+                        <Button
+                            variant="outlined"
+                            startIcon={<AlarmAddIcon />}
+                            onClick={() => openExtend({ all: true })}
+                            disabled={(timeSettings?.extension_remaining ?? 0) < 1}
+                            sx={{ borderRadius: 2, whiteSpace: 'nowrap' }}
+                        >
+                            เพิ่มเวลาทั้งห้อง
+                        </Button>
+                    </Stack>
+
                     <Button
                         variant="contained"
                         startIcon={<Download />}
@@ -758,6 +1013,83 @@ export default function Monitor({ exam, participants, filters }) {
                     </Button>
                 </Stack>
             </Card>
+
+            <Dialog open={releaseOpen} onClose={() => !releaseLoading && setReleaseOpen(false)} fullWidth maxWidth="xs">
+                <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    {resultsReleased ? <VisibilityOffIcon color="action" /> : <PublishIcon color="success" />}
+                    {resultsReleased ? 'ยกเลิกการเผยแพร่ผลสอบ' : 'เผยแพร่ผลสอบ'}
+                </DialogTitle>
+                <DialogContent dividers>
+                    {resultsReleased ? (
+                        <Typography variant="body2">
+                            นักเรียนจะไม่เห็นเฉลย (และคะแนน ถ้าตั้งไว้ว่าไม่แสดงทันที) อีกต่อไป และระบบจะเปิดรับผู้เข้าสอบอีกครั้ง
+                            <br />
+                            <b>หมายเหตุ:</b> นักเรียนที่เห็นเฉลยไปแล้วอาจบันทึกไว้ก่อนหน้านี้
+                        </Typography>
+                    ) : (
+                        <Stack spacing={1.5}>
+                            <Typography variant="body2">หลังเผยแพร่ นักเรียนที่ส่งข้อสอบแล้วจะเห็น:</Typography>
+                            <Box component="ul" sx={{ m: 0, pl: 3 }}>
+                                <li>
+                                    <Typography variant="body2">
+                                        คะแนน {resultSettings?.show_score_immediately ? '(แสดงอยู่แล้วตั้งแต่ส่ง)' : ''}
+                                    </Typography>
+                                </li>
+                                <li>
+                                    <Typography variant="body2">
+                                        เฉลยและข้อที่ตอบผิด{' '}
+                                        {resultSettings?.allow_answer_review ? '' : '— ปิดอยู่ในการตั้งค่าแบบทดสอบ จะไม่แสดง'}
+                                    </Typography>
+                                </li>
+                            </Box>
+                            <Alert severity="warning" variant="outlined">
+                                ระบบจะ <b>ปิดรับผู้เข้าสอบใหม่</b> และผู้ที่ยังไม่ได้เริ่มสอบจะเริ่มไม่ได้
+                            </Alert>
+                            {(resultSettings?.pending_grading_count ?? 0) > 0 && (
+                                <Alert severity="info" variant="outlined">
+                                    ยังมีคำตอบข้อเขียนที่รอตรวจ {resultSettings.pending_grading_count} คำตอบ (ตอนนี้นับเป็น 0 คะแนน)
+                                    แนะนำให้ตรวจให้ครบก่อนเผยแพร่
+                                </Alert>
+                            )}
+                            {(resultSettings?.in_progress_count ?? 0) > 0 && (
+                                <Alert severity="error" variant="outlined">
+                                    ยังมีผู้เข้าสอบที่กำลังทำข้อสอบอยู่ {resultSettings.in_progress_count} คน ต้องรอให้ส่งครบก่อนจึงจะเผยแพร่ได้
+                                </Alert>
+                            )}
+                        </Stack>
+                    )}
+                    {releaseError && (
+                        <Alert severity="error" sx={{ mt: 1.5 }}>
+                            {releaseError}
+                        </Alert>
+                    )}
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setReleaseOpen(false)} disabled={releaseLoading}>
+                        ยกเลิก
+                    </Button>
+                    <Button
+                        variant="contained"
+                        color={resultsReleased ? 'inherit' : 'success'}
+                        onClick={submitRelease}
+                        disabled={releaseLoading || (!resultsReleased && (resultSettings?.in_progress_count ?? 0) > 0)}
+                        startIcon={releaseLoading ? <CircularProgress size={16} color="inherit" /> : undefined}
+                    >
+                        {resultsReleased ? 'ยกเลิกเผยแพร่' : 'ยืนยันเผยแพร่'}
+                    </Button>
+                </DialogActions>
+            </Dialog>
+
+            <ExtendTimeDialog
+                open={!!extendTarget}
+                targetLabel={extendTarget?.all ? 'ผู้เข้าสอบทุกคนในรอบนี้' : (extendTarget?.name ?? '')}
+                remaining={extendTarget?.all ? (timeSettings?.extension_remaining ?? 0) : (extendTarget?.extension_remaining ?? 0)}
+                maxTotal={timeSettings?.max_extra_minutes ?? 30}
+                loading={extendLoading}
+                error={extendError}
+                onClose={() => !extendLoading && setExtendTarget(null)}
+                onConfirm={submitExtend}
+            />
 
             <ExportDialog
                 open={exportDialogOpen}
@@ -879,7 +1211,7 @@ export default function Monitor({ exam, participants, filters }) {
                                 key={row.id}
                                 row={row}
                                 exam={exam}
-                                onAction={openConfirm}
+                                onAction={handleCardAction}
                                 onViewCheat={openCheatHistory}
                             />
                         ))
@@ -1234,7 +1566,8 @@ function formatCheatType(t) {
     return {
         tab_switch: "สลับหน้าจอ",
         exit_fullscreen: "ออกจากโหมดเต็มจอ",
-        screen_resize_split: "แบ่งหน้าจอ"
+        screen_resize_split: "แบ่งหน้าจอ",
+        window_blur: "สลับไปหน้าต่างอื่น"
     }[t] || t;
 }
 
