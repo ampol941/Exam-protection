@@ -197,7 +197,13 @@ class ExamController extends Controller
             ->join('questions', 'exam_participant_questions.question_id', '=', 'questions.id')
             ->whereIn('exam_participant_questions.id', $ids)
             ->where('exam_participant_questions.participant_id', $participant->id)
-            ->select('exam_participant_questions.id', 'exam_participant_questions.question_id', 'questions.question_type')
+            ->select(
+                'exam_participant_questions.id',
+                'exam_participant_questions.question_id',
+                'exam_participant_questions.question_choice_id',
+                'exam_participant_questions.question_answer',
+                'questions.question_type'
+            )
             ->get()
             ->keyBy('id');
 
@@ -245,6 +251,17 @@ class ExamController extends Controller
                 } else {
                     continue;
                 }
+
+                // ไม่มีอะไรเปลี่ยน (autosave ส่งซ้ำ): ไม่ต้องเขียน และไม่แตะเวลาที่ตอบ
+                if (
+                    (string) ($question->question_choice_id ?? '') === (string) ($update['question_choice_id'] ?? '')
+                    && (string) ($question->question_answer ?? '') === (string) ($update['question_answer'] ?? '')
+                ) {
+                    continue;
+                }
+
+                // เวลาที่เปลี่ยนคำตอบล่าสุด ใช้วิเคราะห์การลอก (ตอบเหมือนกันในเวลาไล่เลี่ยกัน)
+                $update['answered_at'] = now();
 
                 DB::table('exam_participant_questions')
                     ->where('id', $question->id)

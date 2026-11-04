@@ -1,6 +1,7 @@
 import {
     Alert,
     Snackbar,
+    keyframes,
     Backdrop,
     Box,
     Button,
@@ -53,7 +54,32 @@ import { csrfHeaders } from '@/lib/csrf';
 import InAppBrowserGuard from '@/components/exams/InAppBrowserGuard';
 import { useInAppBrowser } from '@/lib/inAppBrowser';
 import ExamTimer from '@/components/exams/Timer';
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
+import NavigateBeforeIcon from '@mui/icons-material/NavigateBefore';
+import NavigateNextIcon from '@mui/icons-material/NavigateNext';
 
+
+// ชิป "บันทึกแล้ว" เปล่งแสงสั้นๆ ตอนบันทึกสำเร็จ
+const savedPulse = keyframes`
+    0% { box-shadow: 0 0 0 0 rgba(46, 125, 50, 0.55); transform: scale(1); }
+    40% { box-shadow: 0 0 0 6px rgba(46, 125, 50, 0.18); transform: scale(1.04); }
+    100% { box-shadow: 0 0 0 10px rgba(46, 125, 50, 0); transform: scale(1); }
+`;
+
+// ลายน้ำระบุตัวตน: ชื่อ / รหัส / ห้อง เรียงสลับฟันปลาเอียงทั่วหน้าจอ (ภาพแคปหลุดไปจะรู้ว่ามาจากใคร)
+function examWatermark(name: string, number: string, room: string) {
+    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+    const line1 = esc(name);
+    const line2 = esc(`${number} • ห้อง ${room}`);
+    // tile 360x220: แถวบนชิดซ้าย แถวล่างเยื้องครึ่งช่อง → สลับฟันปลาเมื่อปูต่อกัน
+    const block = (x: number, y: number) =>
+        `<g transform='rotate(-24 ${x} ${y})'>` +
+        `<text x='${x}' y='${y}' font-family='Sarabun,Tahoma,sans-serif' font-size='15' font-weight='700' fill='rgba(30,41,59,0.10)'>${line1}</text>` +
+        `<text x='${x}' y='${y + 19}' font-family='Sarabun,Tahoma,sans-serif' font-size='13' fill='rgba(30,41,59,0.10)'>${line2}</text>` +
+        `</g>`;
+    const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='360' height='220'>${block(10, 80)}${block(190, 190)}</svg>`;
+    return `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}")`;
+}
 
 // ป้ายตัวเลือกตามตำแหน่งที่แสดง (ลำดับตัวเลือกถูกสลับแยกตามผู้เข้าสอบ)
 const THAI_CHOICE_LABELS = ['ก', 'ข', 'ค', 'ง', 'จ', 'ฉ', 'ช', 'ซ', 'ฌ', 'ญ'];
@@ -175,6 +201,76 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
 
     const [syncStatus, setSyncStatus] = useState<"synced" | "syncing" | "pending" | "offline" | "error">("synced");
     const [syncErrorMessage, setSyncErrorMessage] = useState<string | null>(null);
+    // บันทึกสำเร็จล่าสุด: ให้ชิป "บันทึกแล้ว" เปล่งแสงสั้นๆ 1.4 วินาทีแล้วกลับมานิ่ง
+    const [justSaved, setJustSaved] = useState(false);
+    const justSavedTimerRef = useRef<any>(null);
+    useEffect(() => () => clearTimeout(justSavedTimerRef.current), []);
+
+    // ===== ม่านดำบดบังข้อสอบ (Blackout Curtain) =====
+    // หน้าสอบเสีย focus (แตะแชทเฮด Messenger / หน้าต่างลอย / สลับแอป) → ปิดทับโจทย์ทั้งหมดทันที
+    // กลับมาแตะหน้าสอบ → เปิดม่านเอง (การรายงานทุจริตยังทำงานตามระบบ anti-cheat เดิม)
+    const [curtain, setCurtain] = useState(false);
+    useEffect(() => {
+        if (!show) {
+            setCurtain(false);
+            return;
+        }
+
+        const update = () => {
+            const hidden = document.hidden || document.visibilityState === "hidden";
+            setCurtain(hidden || !document.hasFocus());
+        };
+        const onBlur = () => setCurtain(true); // ทันที ไม่รอรอบตรวจ
+        const onFocus = () => update();
+
+        update();
+        window.addEventListener("blur", onBlur);
+        window.addEventListener("focus", onFocus);
+        document.addEventListener("visibilitychange", update);
+        // บาง Android ไม่ยิง blur เมื่อแตะหน้าต่างลอย จึงเช็กซ้ำทุก 200ms
+        const poll = setInterval(update, 200);
+
+        return () => {
+            clearInterval(poll);
+            window.removeEventListener("blur", onBlur);
+            window.removeEventListener("focus", onFocus);
+            document.removeEventListener("visibilitychange", update);
+        };
+    }, [show]);
+
+    // ===== แสดงข้อสอบทีละข้อ =====
+    // ภาพแคปหน้าจอหนึ่งภาพได้แค่ข้อเดียว และลำดับข้อของแต่ละคนถูกสลับ จึงส่งต่อให้เพื่อนได้ยาก
+    const questionIndexKey = `eyeguard:exam:${exam.id}:${(auth as any)?.student?.id ?? 'guest'}:q`;
+    const [currentIndex, setCurrentIndex] = useState<number>(() => {
+        try {
+            const saved = parseInt(sessionStorage.getItem(questionIndexKey) ?? '0', 10);
+            return Number.isFinite(saved) && saved >= 0 ? saved : 0;
+        } catch {
+            return 0;
+        }
+    });
+    const totalQuestions = questions?.length ?? 0;
+    const safeIndex = totalQuestions > 0 ? Math.min(currentIndex, totalQuestions - 1) : 0;
+    const questionTopRef = useRef<HTMLDivElement | null>(null);
+
+    const goToQuestion = useCallback((index: number) => {
+        if (totalQuestions === 0) return;
+        const next = Math.max(0, Math.min(index, totalQuestions - 1));
+        setCurrentIndex(next);
+        try {
+            sessionStorage.setItem(questionIndexKey, String(next));
+        } catch {
+            // ignore
+        }
+        // เลื่อนกลับไปหัวข้อ (ช่องพิมพ์อาจยังมี focus → ปล่อยก่อนเพื่อไม่ให้คีย์บอร์ดค้าง)
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        questionTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, [totalQuestions, questionIndexKey]);
+
+    const studentInfo = (auth as any)?.student;
+    const watermarkBg = studentInfo
+        ? examWatermark(String(studentInfo.name ?? ''), String(studentInfo.number ?? ''), String(studentInfo.room ?? ''))
+        : null;
     const [isOnline, setIsOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
     const isSyncingRef = useRef(false);
     const retryCountRef = useRef(0);
@@ -311,6 +407,9 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
                 setTimeout(() => triggerSyncRef.current(), 300);
             } else {
                 setSyncStatus("synced");
+                setJustSaved(true);
+                clearTimeout(justSavedTimerRef.current);
+                justSavedTimerRef.current = setTimeout(() => setJustSaved(false), 1400);
             }
             return;
         }
@@ -868,7 +967,9 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
         };
     }, [show, cheatPause, isLocked, reportCheat, result.device.type]);
 
-    const SyncStatusChip = () => {
+    // หมายเหตุ: เรียกเป็นฟังก์ชัน renderSyncStatusChip() ห้ามใช้เป็น <Component /> ที่ประกาศในนี้
+    // เพราะทุกครั้งที่ re-render (timer ทุก 1 วินาที) React จะ mount ใหม่ทำให้ animation เล่นซ้ำ/กระพริบ
+    const renderSyncStatusChip = () => {
         const chipBaseStyles = {
             fontWeight: 600,
             fontSize: '0.8125rem',
@@ -884,23 +985,26 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
         };
 
         if (syncStatus === "synced" && pendingCount === 0) {
+            // ปกติ: เขียวนิ่ง / เพิ่งบันทึก: pulse 1.4 วินาที (2 รอบ x 0.7s)
             return (
-                <Fade in timeout={300}>
-                    <Chip
-                        size="small"
-                        icon={<CloudDoneIcon className="text-lg" />}
-                        label="บันทึกแล้ว"
-                        color="success"
-                        variant="outlined"
-                        sx={{
-                            ...chipBaseStyles,
-                            borderWidth: 1.5,
-                            '&:hover': {
-                                backgroundColor: 'rgba(46, 125, 50, 0.08)',
-                            },
-                        }}
-                    />
-                </Fade>
+                <Chip
+                    key="sync-synced"
+                    size="small"
+                    icon={<CloudDoneIcon className="text-lg" />}
+                    label="บันทึกแล้ว"
+                    color="success"
+                    variant="outlined"
+                    sx={{
+                        ...chipBaseStyles,
+                        borderWidth: 1.5,
+                        transition: 'background-color 0.3s ease',
+                        backgroundColor: justSaved ? 'rgba(46, 125, 50, 0.10)' : 'transparent',
+                        animation: justSaved ? `${savedPulse} 0.7s ease-out 2` : 'none',
+                        '&:hover': {
+                            backgroundColor: 'rgba(46, 125, 50, 0.08)',
+                        },
+                    }}
+                />
             );
         }
 
@@ -1139,7 +1243,7 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
                                 />
                             ) : null}
 
-                            {/* {show && <SyncStatusChip />} */}
+                            {/* {show && renderSyncStatusChip()} */}
                         </Stack>
                     </Box>
                 </Stack>
@@ -1364,7 +1468,7 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
                                 ความคืบหน้าการทำข้อสอบ
                             </Typography>
                             <Stack direction="row" spacing={1} alignItems="center">
-                                <SyncStatusChip />
+                                {renderSyncStatusChip()}
                                 <Typography variant="body2" fontWeight={700} color="primary.main">
                                     ตอบแล้ว {answeredCount}/{questions_count} ข้อ
                                 </Typography>
@@ -1457,9 +1561,10 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
                         </IconButton>
                     </Tooltip>
 
-                    {/* Questions */}
-                    {questions.map((q, index) => (
-                        <Fade in timeout={300 + index * 50} key={q.id}>
+                    {/* Questions (แสดงทีละข้อ) */}
+                    <Box ref={questionTopRef} sx={{ scrollMarginTop: 16 }} />
+                    {questions.map((q: any, index: number) => index !== safeIndex ? null : (
+                        <Fade in timeout={250} key={q.id}>
                             <Paper
                                 elevation={0}
                                 sx={{
@@ -1663,6 +1768,70 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
                         </Fade>
                     ))}
 
+                    {/* ปุ่มเลื่อนข้อ + ตารางเลขข้อ */}
+                    {totalQuestions > 0 && (
+                        <Paper
+                            elevation={0}
+                            sx={{ p: 2, mb: 2, borderRadius: 3, border: `1px solid ${theme.palette.divider}` }}
+                        >
+                            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
+                                <Button
+                                    variant="outlined"
+                                    startIcon={<NavigateBeforeIcon />}
+                                    disabled={safeIndex === 0}
+                                    onClick={() => goToQuestion(safeIndex - 1)}
+                                    sx={{ borderRadius: 2, flex: 1 }}
+                                >
+                                    ข้อก่อนหน้า
+                                </Button>
+                                <Typography variant="body2" fontWeight={700} sx={{ px: 1, whiteSpace: 'nowrap' }}>
+                                    ข้อ {safeIndex + 1} / {totalQuestions}
+                                </Typography>
+                                <Button
+                                    variant="contained"
+                                    endIcon={<NavigateNextIcon />}
+                                    disabled={safeIndex >= totalQuestions - 1}
+                                    onClick={() => goToQuestion(safeIndex + 1)}
+                                    sx={{ borderRadius: 2, flex: 1, boxShadow: 'none' }}
+                                >
+                                    ข้อถัดไป
+                                </Button>
+                            </Stack>
+
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+                                แตะเลขข้อเพื่อไปยังข้อนั้น (สีเขียว = ตอบแล้ว)
+                            </Typography>
+                            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+                                {questions.map((q: any, i: number) => {
+                                    const value = (answers as Record<string, any>)[q.id];
+                                    const answered = !!(value && value.toString().trim() !== '');
+                                    const current = i === safeIndex;
+                                    return (
+                                        <Button
+                                            key={q.id}
+                                            size="small"
+                                            onClick={() => goToQuestion(i)}
+                                            variant={current ? 'contained' : 'outlined'}
+                                            color={answered ? 'success' : current ? 'primary' : 'inherit'}
+                                            sx={{
+                                                minWidth: 40,
+                                                height: 36,
+                                                p: 0,
+                                                borderRadius: 1.5,
+                                                fontWeight: 700,
+                                                boxShadow: 'none',
+                                                borderColor: answered || current ? undefined : theme.palette.divider,
+                                                bgcolor: answered && !current ? alpha(theme.palette.success.main, 0.08) : undefined,
+                                            }}
+                                        >
+                                            {i + 1}
+                                        </Button>
+                                    );
+                                })}
+                            </Box>
+                        </Paper>
+                    )}
+
                     {/* Errors */}
                     {errors.not_complete && (
                         <Alert
@@ -1862,6 +2031,54 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
 
 
             <InAppBrowserGuard kind={inAppBrowser} />
+
+            {/* ลายน้ำระบุตัวตนทั่วหน้าจอข้อสอบ (ไม่บังการคลิก) */}
+            {show && watermarkBg && (
+                <Box
+                    aria-hidden
+                    sx={{
+                        position: 'fixed',
+                        inset: 0,
+                        zIndex: 1250,
+                        pointerEvents: 'none',
+                        backgroundImage: watermarkBg,
+                        backgroundRepeat: 'repeat',
+                        userSelect: 'none',
+                        '@media print': { display: 'none' },
+                    }}
+                />
+            )}
+
+            {/* ม่านดำบดบังข้อสอบเมื่อหน้าสอบเสีย focus */}
+            {show && curtain && (
+                <Box
+                    role="alert"
+                    sx={{
+                        position: 'fixed',
+                        inset: 0,
+                        zIndex: 11100,
+                        bgcolor: 'rgba(0, 0, 0, 0.94)',
+                        backdropFilter: 'blur(24px)',
+                        WebkitBackdropFilter: 'blur(24px)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        textAlign: 'center',
+                        color: '#fff',
+                        p: 3,
+                        userSelect: 'none',
+                    }}
+                >
+                    <VisibilityOffIcon sx={{ fontSize: 56, mb: 2, opacity: 0.85 }} />
+                    <Typography variant="h6" fontWeight={700} sx={{ mb: 1 }}>
+                        ซ่อนข้อสอบชั่วคราว
+                    </Typography>
+                    <Typography variant="body2" sx={{ opacity: 0.8, maxWidth: 360 }}>
+                        หน้าสอบไม่ได้อยู่ในโฟกัส กรุณาปิดแชทเฮด / หน้าต่างลอย แล้วแตะที่หน้าจอนี้เพื่อกลับมาทำข้อสอบ
+                    </Typography>
+                </Box>
+            )}
 
             {show && deadlineMs !== null && timeLeft !== null && (
                 <ExamTimer

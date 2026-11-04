@@ -92,6 +92,7 @@ Route::prefix('exams')->group(function () {
             Route::post('/{exam}/extend-time', [ExamController::class, 'extendExamTime'])->name('exams.extend-time');
             Route::post('/{exam}/release-results', [ExamController::class, 'releaseResults'])->name('exams.release-results');
             Route::get('/{exam}/grading', [\App\Http\Controllers\GradingController::class, 'index'])->name('exams.grading');
+            Route::get('/{exam}/similarity', [\App\Http\Controllers\SimilarityController::class, 'index'])->name('exams.similarity');
             Route::post('/{exam}/grading/{participant}', [\App\Http\Controllers\GradingController::class, 'update'])->name('exams.grading.update');
             Route::post('/{exam}/hide-results', [ExamController::class, 'hideResults'])->name('exams.hide-results');
             Route::post('/{exam}/extend-time/{participant}', [ExamController::class, 'extendParticipantTime'])->name('exams.extend-time.participant');

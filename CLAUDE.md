@@ -139,6 +139,36 @@ php artisan optimize:clear
 - **Join is blocked too, not just start**: the student session cookie would stay in the in-app browser, and re-joining in Chrome fails because the student number is unique per exam.
 - **Server backstop**: `storeJoin` and `startExam` reject in-app user agents.
 
+### D8. One Question per Page & Answer-Similarity Analysis
+- **One question per page** (`show.tsx`):
+  - Only `questions[currentIndex]` is rendered, with prev/next buttons and a numbered grid (green = answered).
+  - The current index is kept in `sessionStorage`, so a refresh returns to the same question.
+  - The goal is that one screenshot shows a single question, and question order is shuffled per student.
+- **`answered_at`**: `exam_participant_questions.answered_at` is set in `syncAnswersFromPayload` only when the answer actually changes; identical autosave resends are skipped.
+- **Similarity analysis**: `GET /exams/{exam}/similarity` (`SimilarityController`, `App\Services\AnswerSimilarityService`, `resources/js/pages/exams/similarity.tsx`).
+  - Compares every pair of participants. It is O(n²·q); 200 students × 50 questions takes about 1.4s.
+  - **Same wrong choice**: the chance per question is the unbiased Σn(n−1)/W(W−1) over *other* students' wrong choices (leave-pair-out, so popular distractors aren't suspicious).
+  - **Tail probability** is a Poisson-binomial tail, multiplied by the number of pairs (Bonferroni).
+    - `adjusted ≤ 0.01` (with ≥4 same-wrong) → high.
+    - `adjusted ≤ 1` (with ≥3) → medium.
+  - **Other signals**:
+    - Identical non-key essay text is weighted by rarity, and only flags at weight ≥ 0.5 (`MIN_TEXT_WEIGHT`: shared by at most 4 students).
+    - Suspicious matches answered within 20s exclude popular distractors. `nearTime >= 3` flags by itself only when `shuffle_questions` is on, because without shuffling everyone answers the same question at about the same time.
+  - **Simulated accuracy** (40 students, 50 questions, one planted copier):
+
+    | Wrong answers copied | Shuffled, answered at different times | Shuffled, answered within 15s |
+    |---|---|---|
+    | 5 | 0% | 76% |
+    | 9 | 15% | 95% |
+    | 12 | 39% | 100% |
+    | 15 | 83% | 100% |
+
+    - With shuffling off, the timing column drops to about the different-times numbers.
+    - Most catches are `medium`, not `high`.
+    - Honest students get about 0.2 false flags per room on average (17% of rooms have at least one, at most 3).
+    - Results are hints for the teacher, not proof, and no flag does not mean no copying.
+  - The monitor has a "วิเคราะห์การลอก" button.
+
 ### E. Exam Import Engines
 1. **Google Forms Import (`App\Http\Controllers\GoogleFormController`)**:
    - **Public Link Parser (No OAuth Required)**: Parses public `docs.google.com/forms/.../viewform` or `forms.gle` links via `FB_PUBLIC_LOAD_DATA_` scraping, extracting questions, choices, images, and scores (defaulting to 1 point).

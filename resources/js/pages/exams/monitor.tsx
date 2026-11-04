@@ -81,6 +81,8 @@ import { extendExamTime, extendParticipantTime, releaseResults, hideResults } fr
 import PublishIcon from '@mui/icons-material/Publish';
 import RateReviewIcon from '@mui/icons-material/RateReview';
 import { index as gradingIndex } from '@/actions/App/Http/Controllers/GradingController';
+import { index as similarityIndex } from '@/actions/App/Http/Controllers/SimilarityController';
+import ScreenSearchDesktopIcon from '@mui/icons-material/ScreenSearchDesktop';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import AlarmAddIcon from '@mui/icons-material/AlarmAdd';
 
@@ -877,18 +879,20 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                     border: `1px solid ${alpha(theme.palette.primary.main, 0.12)}`,
                 }}
             >
+                {/* แถวบน: ชื่อหน้า + สถานะ */}
                 <Stack
-                    direction={{ xs: "column", sm: "row" }}
-                    spacing={2}
-                    alignItems={{ xs: "stretch", sm: "center" }}
+                    direction={{ xs: "column", md: "row" }}
+                    spacing={{ xs: 1.5, md: 2 }}
+                    alignItems={{ xs: "flex-start", md: "center" }}
                 >
-                    <Stack direction="row" spacing={2} alignItems="center" sx={{ flex: 1 }}>
+                    <Stack direction="row" spacing={2} alignItems="center" sx={{ flex: 1, minWidth: 0, width: '100%' }}>
                         <Avatar
                             sx={{
                                 width: { xs: 48, md: 56 },
                                 height: { xs: 48, md: 56 },
                                 bgcolor: alpha(theme.palette.primary.main, 0.15),
                                 color: 'primary.main',
+                                flexShrink: 0,
                             }}
                         >
                             <MonitorIcon sx={{ fontSize: { xs: 24, md: 28 } }} />
@@ -903,18 +907,13 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                             >
                                 หน้าคุมสอบ
                             </Typography>
-                            <Typography
-                                variant="body2"
-                                color="text.secondary"
-                                noWrap
-                                sx={{ maxWidth: { xs: 200, sm: 400 } }}
-                            >
+                            <Typography variant="body2" color="text.secondary" noWrap>
                                 {exam.form.title} ({exam.title})
                             </Typography>
                         </Box>
                     </Stack>
 
-                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ flexShrink: 0 }}>
                         <Chip
                             size="small"
                             color="success"
@@ -922,6 +921,14 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                             icon={<Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "success.main", ml: 1, animation: "pulse 1.5s infinite" }} />}
                             label="อัปเดตสดอัตโนมัติ"
                             sx={{ fontWeight: 600, bgcolor: "rgba(46, 125, 50, 0.06)" }}
+                        />
+                        <Chip
+                            size="small"
+                            color="warning"
+                            variant="outlined"
+                            icon={<AlarmAddIcon sx={{ fontSize: 16 }} />}
+                            label={`เวลาสอบ ${timeSettings?.time_limit_minutes ?? 60} นาที${timeSettings?.extra_minutes ? ` (+${timeSettings.extra_minutes} ทั้งห้อง)` : ''}`}
+                            sx={{ fontWeight: 600 }}
                         />
                         <Tooltip title="รีเฟรชข้อมูลทันที">
                             <IconButton
@@ -938,80 +945,106 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                                         },
                                     });
                                 }}
-                                sx={{ border: "1px solid #e0e0e0", bgcolor: "#fff" }}
+                                sx={{ border: `1px solid ${theme.palette.divider}`, bgcolor: 'background.paper' }}
                             >
                                 <RefreshIcon fontSize="small" />
                             </IconButton>
                         </Tooltip>
                     </Stack>
+                </Stack>
 
-                    <Stack direction="row" spacing={1} alignItems="center">
-                        <Chip
-                            size="small"
-                            color="warning"
+                <Divider sx={{ my: { xs: 2, md: 2.5 }, borderColor: alpha(theme.palette.primary.main, 0.12) }} />
+
+                {/* แถวล่าง: แถบเครื่องมือ (มือถือ = ตาราง 2 คอลัมน์, จอใหญ่ = เครื่องมือซ้าย / ปุ่มหลักขวา) */}
+                <Box
+                    sx={{
+                        display: { xs: 'grid', md: 'flex' },
+                        gridTemplateColumns: { xs: '1fr 1fr' },
+                        flexWrap: { md: 'wrap' },
+                        alignItems: 'center',
+                        gap: 1.25,
+                        '& .MuiButton-root': {
+                            borderRadius: 2,
+                            whiteSpace: 'nowrap',
+                            minHeight: 40,
+                            px: 2,
+                            boxShadow: 'none',
+                            justifyContent: { xs: 'flex-start', md: 'center' },
+                        },
+                    }}
+                >
+                    <Button
+                        component={Link}
+                        href={similarityIndex(exam.id).url}
+                        variant="outlined"
+                        color="error"
+                        startIcon={<ScreenSearchDesktopIcon />}
+                    >
+                        วิเคราะห์การลอก
+                    </Button>
+
+                    {resultSettings?.has_answer_questions && (
+                        <Button
+                            component={Link}
+                            href={gradingIndex(exam.id).url}
                             variant="outlined"
-                            label={`เวลาสอบ ${timeSettings?.time_limit_minutes ?? 60} นาที${timeSettings?.extra_minutes ? ` (+${timeSettings.extra_minutes} ทั้งห้อง)` : ''}`}
-                            sx={{ fontWeight: 600 }}
-                        />
-                        {resultSettings?.has_answer_questions && (
-                            <Badge badgeContent={resultSettings?.pending_grading_count ?? 0} color="warning" max={999}>
-                                <Button
-                                    component={Link}
-                                    href={gradingIndex(exam.id).url}
-                                    variant="outlined"
-                                    startIcon={<RateReviewIcon />}
-                                    sx={{ borderRadius: 2, whiteSpace: 'nowrap' }}
-                                >
-                                    ตรวจข้อเขียน
-                                </Button>
-                            </Badge>
-                        )}
-                        <Tooltip
-                            title={
-                                resultsReleased
-                                    ? 'นักเรียนเห็นผลสอบแล้ว และระบบปิดรับผู้เข้าสอบใหม่'
-                                    : 'ให้นักเรียนเห็นคะแนน/เฉลยตามที่ตั้งค่าไว้ และปิดรับผู้เข้าสอบใหม่'
+                            startIcon={<RateReviewIcon />}
+                            endIcon={
+                                (resultSettings?.pending_grading_count ?? 0) > 0 ? (
+                                    <Chip
+                                        size="small"
+                                        color="warning"
+                                        label={resultSettings.pending_grading_count}
+                                        sx={{ height: 20, fontWeight: 700, '& .MuiChip-label': { px: 0.75 } }}
+                                    />
+                                ) : undefined
                             }
                         >
-                            <Button
-                                variant={resultsReleased ? "outlined" : "contained"}
-                                color={resultsReleased ? "inherit" : "success"}
-                                startIcon={resultsReleased ? <VisibilityOffIcon /> : <PublishIcon />}
-                                onClick={() => {
-                                    setReleaseError(null);
-                                    setReleaseOpen(true);
-                                }}
-                                sx={{ borderRadius: 2, whiteSpace: 'nowrap', boxShadow: 'none' }}
-                            >
-                                {resultsReleased ? 'ยกเลิกเผยแพร่' : 'เผยแพร่ผลสอบ'}
-                            </Button>
-                        </Tooltip>
-                        <Button
-                            variant="outlined"
-                            startIcon={<AlarmAddIcon />}
-                            onClick={() => openExtend({ all: true })}
-                            disabled={(timeSettings?.extension_remaining ?? 0) < 1}
-                            sx={{ borderRadius: 2, whiteSpace: 'nowrap' }}
-                        >
-                            เพิ่มเวลาทั้งห้อง
+                            ตรวจข้อเขียน
                         </Button>
-                    </Stack>
+                    )}
+
+                    <Button
+                        variant="outlined"
+                        startIcon={<AlarmAddIcon />}
+                        onClick={() => openExtend({ all: true })}
+                        disabled={(timeSettings?.extension_remaining ?? 0) < 1}
+                    >
+                        เพิ่มเวลาทั้งห้อง
+                    </Button>
+
+                    {/* ดันปุ่มหลักไปชิดขวาบนจอใหญ่ */}
+                    <Box sx={{ display: { xs: 'none', md: 'block' }, flex: 1 }} />
+
+                    <Tooltip
+                        title={
+                            resultsReleased
+                                ? 'นักเรียนเห็นผลสอบแล้ว และระบบปิดรับผู้เข้าสอบใหม่'
+                                : 'ให้นักเรียนเห็นคะแนน/เฉลยตามที่ตั้งค่าไว้ และปิดรับผู้เข้าสอบใหม่'
+                        }
+                    >
+                        <Button
+                            variant={resultsReleased ? "outlined" : "contained"}
+                            color={resultsReleased ? "inherit" : "success"}
+                            startIcon={resultsReleased ? <VisibilityOffIcon /> : <PublishIcon />}
+                            onClick={() => {
+                                setReleaseError(null);
+                                setReleaseOpen(true);
+                            }}
+                        >
+                            {resultsReleased ? 'ยกเลิกเผยแพร่' : 'เผยแพร่ผลสอบ'}
+                        </Button>
+                    </Tooltip>
 
                     <Button
                         variant="contained"
                         startIcon={<Download />}
                         onClick={() => setExportDialogOpen(true)}
-                        fullWidth={isSmall}
-                        sx={{
-                            borderRadius: 2,
-                            px: 3,
-                            py: { xs: 1.25, md: 1 },
-                            boxShadow: `0 4px 14px ${alpha(theme.palette.primary.main, 0.35)}`,
-                        }}
+                        sx={{ gridColumn: { xs: '1 / -1' } }}
                     >
                         ส่งออกข้อมูล
                     </Button>
-                </Stack>
+                </Box>
             </Card>
 
             <Dialog open={releaseOpen} onClose={() => !releaseLoading && setReleaseOpen(false)} fullWidth maxWidth="xs">

@@ -21,6 +21,7 @@ class ExamParticipantQuestion extends Model
         'feedback',
         'graded_by',
         'graded_at',
+        'answered_at',
     ];
 
     protected function casts(): array
@@ -28,6 +29,7 @@ class ExamParticipantQuestion extends Model
         return [
             'awarded_points' => 'float',
             'graded_at' => 'datetime',
+            'answered_at' => 'datetime',
         ];
     }
 
