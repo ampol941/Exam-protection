@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, forwardRef } from "react";
+import { useEffect, useRef, useState, useMemo, forwardRef } from "react";
 import {
     Alert,
     Box,
@@ -36,6 +36,7 @@ import {
     CircularProgress,
     FormControlLabel,
     Checkbox,
+    MenuItem,
 } from '@mui/material';
 
 import { DataGrid } from "@mui/x-data-grid";
@@ -343,6 +344,18 @@ function ParticipantCard({ row, exam, onAction, onViewCheat }) {
     );
 }
 
+const SORT_OPTIONS = [
+    { value: 'number:asc', label: 'รหัสนักเรียน น้อย → มาก' },
+    { value: 'number:desc', label: 'รหัสนักเรียน มาก → น้อย' },
+    { value: 'name:asc', label: 'ชื่อ ก → ฮ' },
+    { value: 'name:desc', label: 'ชื่อ ฮ → ก' },
+    { value: 'room:asc', label: 'ห้อง น้อย → มาก' },
+    { value: 'room:desc', label: 'ห้อง มาก → น้อย' },
+    { value: 'score:desc', label: 'คะแนน มาก → น้อย' },
+    { value: 'score:asc', label: 'คะแนน น้อย → มาก' },
+    { value: 'cheat_count:desc', label: 'จำนวนครั้งที่โกง มาก → น้อย' },
+];
+
 export default function Monitor({ exam, participants, filters, timeSettings, resultSettings }: any) {
     const theme = useTheme();
     const isMobile = useMediaQuery(theme.breakpoints.down('md'));
@@ -461,28 +474,45 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
         pageSize: participants?.per_page || 10,
     });
 
+    const [sort, setSort] = useState({
+        field: filters?.sort || 'number',
+        direction: filters?.direction || 'asc',
+    });
+    // กันไม่ให้ polling 3 วินาทียกเลิกคำขอที่ครูเพิ่งกด (Inertia ยกเลิก visit เก่าเมื่อมี visit ใหม่)
+    const visitingRef = useRef(false);
+
+    function visitMonitor(params: { page: number; pageSize: number; sort: { field: string; direction: string } }) {
+        setLoading(true);
+        visitingRef.current = true;
+        router.get(
+            `/exams/${exam.id}/monitor`,
+            {
+                page: params.page + 1,
+                perPage: params.pageSize,
+                search: searchTerm,
+                sort: params.sort.field,
+                direction: params.sort.direction,
+            },
+            {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+                onSuccess: (page: any) => {
+                    setRows(page.props.participants);
+                    setPaginationModel({ page: params.page, pageSize: params.pageSize });
+                },
+                onFinish: () => {
+                    visitingRef.current = false;
+                    setLoading(false);
+                },
+            }
+        );
+    }
+
     useEffect(() => {
         setLoading(true);
         const timer = setTimeout(() => {
-            router.get(
-                `/exams/${exam.id}/monitor`,
-                {
-                    page: 1,
-                    perPage: paginationModel.pageSize,
-                    search: searchTerm,
-                },
-                {
-                    preserveState: true,
-                    preserveScroll: true,
-                    replace: true,
-                    onSuccess: (page) => {
-                        setRows(page.props.participants);
-                        setPaginationModel(prev => ({ ...prev, page: 0 }));
-                        setLoading(false);
-                    },
-                    onError: () => setLoading(false),
-                }
-            );
+            visitMonitor({ page: 0, pageSize: paginationModel.pageSize, sort });
         }, 500);
 
         return () => clearTimeout(timer);
@@ -490,26 +520,17 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
 
     const handlePaginationChange = (newModel) => {
         setPaginationModel(newModel);
-        setLoading(true);
-        router.get(
-            `/exams/${exam.id}/monitor`,
-            {
-                page: newModel.page + 1,
-                perPage: newModel.pageSize,
-                search: searchTerm,
-            },
-            {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-                onSuccess: (page) => {
-                    setRows(page.props.participants);
-                    setLoading(false);
-                },
-                onError: () => setLoading(false),
-            }
-        );
+        visitMonitor({ page: newModel.page, pageSize: newModel.pageSize, sort });
     };
+
+    // เปลี่ยนการเรียงแล้วกลับไปหน้าแรก
+    const handleSortChange = (field: string, direction: string) => {
+        const next = { field, direction };
+        setSort(next);
+        visitMonitor({ page: 0, pageSize: paginationModel.pageSize, sort: next });
+    };
+
+    const sortValue = `${sort.field}:${sort.direction}`;
 
     function openCheatHistory(row) {
         router.get(
@@ -562,6 +583,8 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
 
         // 2. Smart Polling Fallback ทุก 3 วินาที เพื่อให้หน้าจอคุมสอบอัปเดตตลอดเวลา 100% แม้ WebSocket หลุดหรือไม่ทำงาน
         const pollInterval = setInterval(() => {
+            if (visitingRef.current) return;
+
             router.reload({
                 only: ["participants", "resultSettings"],
                 preserveScroll: true,
@@ -652,7 +675,6 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
             align: "center",
             headerAlign: "center",
             filterable: false,
-            sortable: false,
         },
         {
             field: "name",
@@ -660,7 +682,6 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
             flex: 1,
             minWidth: 180,
             filterable: false,
-            sortable: false,
         },
         {
             field: "room",
@@ -669,7 +690,6 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
             align: "center",
             headerAlign: "center",
             filterable: false,
-            sortable: false,
         },
         {
             field: "status",
@@ -1184,6 +1204,23 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                     border: `1px solid ${theme.palette.divider}`,
                 }}
             >
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                <TextField
+                    select
+                    label="เรียงตาม"
+                    value={SORT_OPTIONS.some((o) => o.value === sortValue) ? sortValue : ''}
+                    onChange={(e) => {
+                        const [field, direction] = e.target.value.split(':');
+                        handleSortChange(field, direction);
+                    }}
+                    sx={{ order: 2, minWidth: { sm: 240 }, flexShrink: 0 }}
+                >
+                    {SORT_OPTIONS.map((option) => (
+                        <MenuItem key={option.value} value={option.value}>
+                            {option.label}
+                        </MenuItem>
+                    ))}
+                </TextField>
                 <TextField
                     fullWidth
                     placeholder="ค้นหาด้วย ชื่อ-สกุล, รหัสประจำตัวนักเรียน หรือ ห้อง..."
@@ -1214,6 +1251,7 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                         },
                     }}
                 />
+                </Stack>
 
                 {/* Quick Stats */}
                 <Stack
@@ -1361,6 +1399,14 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                         onPaginationModelChange={handlePaginationChange}
                         pageSizeOptions={[25, 50, 100]}
                         paginationMode="server"
+                        sortingMode="server"
+                        sortingOrder={['asc', 'desc']}
+                        sortModel={[{ field: sort.field, sort: sort.direction as 'asc' | 'desc' }]}
+                        onSortModelChange={(model) => {
+                            if (model[0]?.sort) {
+                                handleSortChange(model[0].field, model[0].sort);
+                            }
+                        }}
                         disableRowSelectionOnClick
                         sx={{
                             border: "none",

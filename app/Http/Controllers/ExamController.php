@@ -9,9 +9,11 @@ use App\Models\ExamSession;
 use App\Services\ChoiceShuffler;
 use App\Services\ExamTimeService;
 use App\Services\GradingService;
+use App\Services\ParticipantSorter;
 use App\Support\InAppBrowser;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -666,18 +668,14 @@ private function ensureExamOpen(ExamSession $exam)
         $perPage = min(max((int) $request->input('perPage', 10), 1), 100);
         $page = max((int) $request->input('page', 1), 1);
         $search = $request->input('search', '');
+        $sort = (string) $request->input('sort', ParticipantSorter::DEFAULT_FIELD);
+        $sort = ParticipantSorter::isSortable($sort) ? $sort : ParticipantSorter::DEFAULT_FIELD;
+        $direction = $request->input('direction') === 'desc' ? 'desc' : 'asc';
 
-        $query = $exam->participants()
-            ->withCount([
-                'questions as answered_count' => fn($q) => $q->where(function ($query) {
-                    $query->whereNotNull('question_choice_id')
-                        ->orWhereNotNull('question_answer');
-                }),
-                'cheats as cheat_count',
-            ]);
+        $matching = $exam->participants();
 
         if ($search) {
-            $query->where(function ($q) use ($search) {
+            $matching->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('number', 'like', "%{$search}%")
                     ->orWhere('room', 'like', "%{$search}%");
@@ -687,14 +685,38 @@ private function ensureExamOpen(ExamSession $exam)
         $timer = $this->timer();
         $exam->load(['form' => fn ($q) => $q->withCount('questions')]);
 
-        $participants = $query->paginate($perPage, ['*'], 'page', $page)
-            ->through(function (ExamParticipant $p) use ($timer, $exam) {
+        // เรียงทั้งห้องก่อนแล้วค่อยตัดหน้า ไม่อย่างนั้นจะเรียงได้แค่ในหน้าที่เปิดอยู่
+        $ordered = app(ParticipantSorter::class)->sort(
+            (clone $matching)
+                ->select(['id', 'number', 'name', 'room', 'score', 'correct', 'wrong'])
+                ->withCount('cheats as cheat_count')
+                ->get(),
+            $sort,
+            $direction
+        );
+        $pageIds = $ordered->forPage($page, $perPage)->pluck('id')->values();
+
+        $items = (clone $matching)
+            ->whereIn('id', $pageIds)
+            ->withCount([
+                'questions as answered_count' => fn($q) => $q->where(function ($query) {
+                    $query->whereNotNull('question_choice_id')
+                        ->orWhereNotNull('question_answer');
+                }),
+                'cheats as cheat_count',
+            ])
+            ->get()
+            ->sortBy(fn (ExamParticipant $p) => $pageIds->search($p->id))
+            ->values()
+            ->map(function (ExamParticipant $p) use ($timer, $exam) {
                 $p->setAttribute('deadline', $timer->deadline($p, $exam)?->toIso8601String());
                 $p->setAttribute('extra_minutes_effective', $timer->effectiveExtraMinutes($p, $exam));
                 $p->setAttribute('extension_remaining', $timer->remainingExtensionMinutes($p, $exam));
 
                 return $p;
             });
+
+        $participants = new LengthAwarePaginator($items, $ordered->count(), $perPage, $page, ['path' => $request->url()]);
 
         return Inertia::render('exams/monitor', [
             'exam' => $exam,
@@ -720,6 +742,8 @@ private function ensureExamOpen(ExamSession $exam)
             'selectedStudent' => session('selectedStudent'),
             'filters' => [
                 'search' => $search,
+                'sort' => $sort,
+                'direction' => $direction,
             ],
         ]);
     }
