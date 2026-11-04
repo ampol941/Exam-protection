@@ -12,7 +12,9 @@ This document provides complete project context, architecture decisions, and com
 ## 2. Essential Commands
 ```bash
 # Start local development server
-php artisan serve --host=0.0.0.0 --port=8000
+# --no-reload is required: without it Laravel ignores PHP_CLI_SERVER_WORKERS and serves one request at a time.
+# Restart the server after changing .env.
+php artisan serve --host=0.0.0.0 --port=8000 --no-reload
 
 # Build frontend production assets (REQUIRED when testing via Cloudflare Tunnel)
 npm run build
@@ -52,6 +54,10 @@ php artisan optimize:clear
 - **Synchronous Broadcast (`ShouldBroadcastNow`)**: `App\Events\ParticipantUpdated` and `App\Events\ParticipantCheated` implement `ShouldBroadcastNow` to bypass database queues and dispatch immediately.
 - **Crash-Proof Broadcasting (`ExamController::safeBroadcast`)**: All `event(new ParticipantUpdated(...))` calls are wrapped in `safeBroadcast()` with a `try/catch (\Throwable $e)` block so that if Reverb (port 8080) is offline or `BROADCAST_CONNECTION=log` is used, student exam actions never throw a 500 error.
 - **Smart 3-Second Polling Fallback (`resources/js/pages/exams/monitor.tsx`)**: Runs `router.reload({ only: ['participants'] })` every 3 seconds alongside Laravel Echo so the teacher monitor page updates continuously even over single-port Cloudflare Tunnels where WebSockets on port 8080 are unreachable.
+
+- **Participant Sorting (`App\Services\ParticipantSorter`)**: `monitor` takes `sort` and `direction`, defaulting to student number ascending. It sorts the whole room in PHP before paginating, so the order holds across pages and through polling.
+  - Names sort ก-ฮ ignoring title prefixes (`นาย`, `นางสาว`, ...) and tone marks, and leading vowels count by the next consonant (`เอก` under อ). SQL collation can't do this.
+  - Missing values such as ungraded scores stay last in both directions.
 
 ### D. Mobile & Desktop Anti-Cheat (`resources/js/pages/exams/show.tsx`)
 - Detects and reports cheat events (`POST /exams/{exam}/cheat`) for:

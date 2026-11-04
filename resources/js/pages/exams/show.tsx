@@ -449,7 +449,8 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
 
     triggerSyncRef.current = triggerSync;
 
-    const handleAnswerChange = useCallback((qid: string, value: string) => {
+    // ปรนัยกดครั้งเดียวจบ ส่งเกือบทันที (เผื่อเวลาให้รวมการกดเปลี่ยนใจติดกัน) ส่วนข้อเขียนรอให้หยุดพิมพ์ก่อน
+    const handleAnswerChange = useCallback((qid: string, value: string, syncDelayMs = 800) => {
         if (isLocked || stoppedRef.current) return;
 
         setAnswers(prev => {
@@ -463,7 +464,7 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
         setSyncStatus(typeof navigator !== 'undefined' && navigator.onLine === false ? "offline" : "pending");
 
         clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = setTimeout(() => triggerSyncRef.current(), 800);
+        syncTimerRef.current = setTimeout(() => triggerSyncRef.current(), syncDelayMs);
     }, [isLocked, persistPending]);
 
     const handleRetrySync = useCallback(() => {
@@ -1687,7 +1688,7 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
                                 {q.question.question_type === "choice" && (
                                     <RadioGroup
                                         value={answers[q.id] || ""}
-                                        onChange={(e) => handleAnswerChange(q.id, e.target.value)}
+                                        onChange={(e) => handleAnswerChange(q.id, e.target.value, 100)}
                                     >
                                         <Stack spacing={1}>
                                             {q.question.choices.map((c, cIndex: number) => (
