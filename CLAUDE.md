@@ -112,6 +112,7 @@ php artisan optimize:clear
 ### D5. Result & Answer-Key Visibility
 - **Form settings**: `forms.show_score_immediately` (default `true`) and `forms.allow_answer_review` (default `false`), edited via `resources/js/components/forms/ResultVisibilitySettings.tsx`.
 - **Release**: the teacher presses "เผยแพร่ผลสอบ" on the monitor (`POST /exams/{exam}/release-results`), which sets `exam_sessions.results_released_at`.
+  - The release dialog has a "แสดงเฉลย" checkbox, ticked by default every time. It saves to `allow_answer_review` (`show_answers`), so teachers can decide without saving the whole form, and its value replaces whatever the form setting was.
   - **Refused while anyone is in progress** (`started`/`paused`).
   - **After release**, `storeJoin` refuses new students and `startExam` refuses students who have not started, so early finishers cannot leak the key to anyone still able to sit the exam.
   - `POST /exams/{exam}/hide-results` undoes the release.
@@ -119,6 +120,11 @@ php artisan optimize:clear
   - The score is sent only if `show_score_immediately || released`.
   - Per-question review (`buildAnswerReview()`: choices with `is_correct`/`selected`, text answers with the key) is sent only if `allow_answer_review && released`.
   - The answer key never appears in props before release.
+- **Looking back at the exam** (`forms.allow_exam_review`, default `true`):
+  - A finished student can open their questions and own answers right away, without waiting for release (`buildExamReview()`, `resources/js/components/exams/ExamReview.tsx`).
+  - It is read-only and shows one question at a time with a watermark.
+  - These props must never include `is_correct`, the answer key, per-question points, or feedback, because other students may still be sitting the exam. A finisher can still pass the questions on to them, which the setting's caption warns teachers about.
+  - Once the full review is visible, it replaces this view.
 - **`result.tsx`**:
   - Polls every 20s while waiting for release.
   - The review shows choices in the student's own shuffled order with ก. ข. ค. ง. labels.

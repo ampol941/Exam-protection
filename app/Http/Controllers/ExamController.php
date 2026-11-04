@@ -528,6 +528,8 @@ private function ensureExamOpen(ExamSession $exam)
             'reviewPending' => $form->allow_answer_review && !$released,
             'scorePending'  => !$scoreVisible,
             'review'        => $reviewVisible ? $this->buildAnswerReview($participant, $exam) : null,
+            // ย้อนดูข้อสอบได้ทันทีหลังส่ง ไม่มีเฉลย (ถ้าเห็นเฉลยแล้วไม่ต้องส่งซ้ำ)
+            'examReview'    => !$reviewVisible && $form->allow_exam_review ? $this->buildExamReview($participant, $exam) : null,
             'student'       => $participant->only(['name', 'number', 'room']),
         ]);
     }
@@ -588,11 +590,59 @@ private function ensureExamOpen(ExamSession $exam)
     }
 
     /**
+     * ข้อสอบพร้อมคำตอบของผู้เข้าสอบ สำหรับย้อนดูก่อนเผยแพร่ผล
+     * ห้ามใส่ is_correct, เฉลย, คะแนนรายข้อ หรือความเห็นจากครู เพราะคนอื่นอาจยังสอบอยู่
+     */
+    private function buildExamReview(ExamParticipant $participant, ExamSession $exam): array
+    {
+        $shuffler = app(ChoiceShuffler::class);
+        $shuffleChoices = (bool) $exam->form->shuffle_choices;
+
+        return $participant->questions()
+            ->with('question.choices')
+            ->orderBy('order')
+            ->get()
+            ->filter(fn ($pq) => $pq->question !== null)
+            ->map(function ($pq) use ($shuffler, $shuffleChoices, $participant) {
+                $question = $pq->question;
+                $type = GradingService::questionType($question);
+
+                $base = [
+                    'order' => (int) $pq->order,
+                    'text' => $question->question_text,
+                    'description' => $question->description,
+                    'image_url' => $question->image_url,
+                    'type' => $type,
+                    'point' => (float) $question->point,
+                ];
+
+                if ($type === 'choice') {
+                    $choices = $shuffleChoices
+                        ? $shuffler->shuffle($question->choices, (string) $participant->id, (string) $question->id)
+                        : $question->choices->values();
+
+                    return $base + [
+                        'choices' => $choices->map(fn ($c) => [
+                            'id' => $c->id,
+                            'text' => $c->choice_text,
+                            'selected' => $c->id === $pq->question_choice_id,
+                        ])->values()->all(),
+                    ];
+                }
+
+                return $base + ['student_answer' => $pq->question_answer];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
      * ครูเผยแพร่ผลสอบ/เฉลย: ทำได้เมื่อไม่มีใครกำลังสอบอยู่ และหลังจากนี้จะไม่รับผู้เข้าสอบใหม่
      */
-    public function releaseResults(ExamSession $exam)
+    public function releaseResults(Request $request, ExamSession $exam)
     {
         $this->ensureExamOwner($exam);
+        $validated = $request->validate(['show_answers' => ['sometimes', 'boolean']]);
         $this->finalizeOverdueParticipants($exam);
 
         $inProgress = $exam->participants()->whereIn('status', ['started', 'paused'])->count();
@@ -600,6 +650,10 @@ private function ensureExamOpen(ExamSession $exam)
             return back()->withErrors([
                 'release' => "ยังมีผู้เข้าสอบที่กำลังทำข้อสอบอยู่ {$inProgress} คน กรุณารอให้ส่งครบก่อนเผยแพร่ผลสอบ",
             ]);
+        }
+
+        if (array_key_exists('show_answers', $validated)) {
+            $exam->form->update(['allow_answer_review' => $validated['show_answers']]);
         }
 
         $exam->update(['results_released_at' => now()]);

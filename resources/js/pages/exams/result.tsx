@@ -1,7 +1,8 @@
-import { useEffect, useMemo, type ReactElement } from 'react';
+import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import {
     Alert,
     Box,
+    Button,
     Card,
     CardContent,
     Chip,
@@ -18,6 +19,9 @@ import CancelIcon from '@mui/icons-material/Cancel';
 import HourglassTopIcon from '@mui/icons-material/HourglassTop';
 import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutline';
 import LockClockIcon from '@mui/icons-material/LockClock';
+import MenuBookIcon from '@mui/icons-material/MenuBook';
+
+import ExamReview, { type ExamReviewItem } from '@/components/exams/ExamReview';
 
 type ReviewChoice = { id: string; text: string; is_correct: boolean; selected: boolean };
 type ReviewItem = {
@@ -46,6 +50,7 @@ type Props = {
     scorePending: boolean;
     reviewPending: boolean;
     review: ReviewItem[] | null;
+    examReview?: ExamReviewItem[] | null;
     student?: { name: string; number: string; room: string };
 };
 
@@ -76,22 +81,24 @@ export default function Result({
     scorePending,
     reviewPending,
     review,
+    examReview,
     student,
 }: Props) {
+    const [examReviewOpen, setExamReviewOpen] = useState(false);
     const percentage = useMemo(() => {
         return scoreVisible && totalScore && totalScore > 0 ? Math.round(((score ?? 0) / totalScore) * 100) : 0;
     }, [score, totalScore, scoreVisible]);
 
     const isPassed = percentage >= 50;
 
-    // รออาจารย์เผยแพร่ผล: เช็กใหม่ทุก 20 วินาที
+    // ยังไม่เห็นเฉลย: เช็กใหม่ทุก 20 วินาที เพราะอาจารย์เลือกแสดงเฉลยตอนกดเผยแพร่ได้
     useEffect(() => {
-        if (!scorePending && !reviewPending) return;
+        if (review) return;
         const id = setInterval(() => {
             router.reload({ preserveScroll: true } as any);
         }, 20000);
         return () => clearInterval(id);
-    }, [scorePending, reviewPending]);
+    }, [review]);
 
     const watermarkText = student ? `${student.name} • ${student.number} • ${student.room}` : '';
 
@@ -102,9 +109,9 @@ export default function Result({
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
-                justifyContent: review ? 'flex-start' : 'center',
+                justifyContent: review || examReviewOpen ? 'flex-start' : 'center',
                 p: 2,
-                py: review ? 4 : 2,
+                py: review || examReviewOpen ? 4 : 2,
                 bgcolor: '#F8F9FB',
             }}
         >
@@ -210,8 +217,29 @@ export default function Result({
                             เฉลยจะแสดงหลังจากอาจารย์เผยแพร่ผลสอบ (เมื่อทุกคนสอบเสร็จ) หน้านี้จะอัปเดตให้อัตโนมัติ
                         </Alert>
                     )}
+
+                    {examReview && examReview.length > 0 && (
+                        <Button
+                            fullWidth
+                            variant="outlined"
+                            startIcon={<MenuBookIcon />}
+                            aria-expanded={examReviewOpen}
+                            onClick={() => setExamReviewOpen((open) => !open)}
+                            sx={{ mt: 3, borderRadius: 2 }}
+                        >
+                            {examReviewOpen ? 'ซ่อนข้อสอบ' : 'ย้อนดูข้อสอบและคำตอบ'}
+                        </Button>
+                    )}
                 </CardContent>
             </Card>
+
+            {examReviewOpen && examReview && (
+                <ExamReview
+                    items={examReview}
+                    choiceLabels={THAI_CHOICE_LABELS}
+                    watermark={watermarkText ? watermarkUrl(watermarkText) : undefined}
+                />
+            )}
 
             {/* ===== เฉลยรายข้อ ===== */}
             {review && (

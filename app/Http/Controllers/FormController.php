@@ -127,6 +127,7 @@ class FormController extends Controller
             'time_limit_minutes' => 'sometimes|required|integer|min:1|max:600',
             'show_score_immediately' => 'sometimes|boolean',
             'allow_answer_review' => 'sometimes|boolean',
+            'allow_exam_review' => 'sometimes|boolean',
             'questions' => 'required|array|min:1|max:200',
             'questions.*.id' => 'nullable|string|exists:questions,id',
             'questions.*.type' => 'nullable|string|in:choice,answer',
@@ -205,6 +206,7 @@ class FormController extends Controller
             'time_limit_minutes' => $validated['time_limit_minutes'] ?? 60,
             'show_score_immediately' => $validated['show_score_immediately'] ?? true,
             'allow_answer_review' => $validated['allow_answer_review'] ?? false,
+            'allow_exam_review' => $validated['allow_exam_review'] ?? true,
             'owner_id' => $request->user()->id,
         ]);
 
@@ -280,6 +282,7 @@ class FormController extends Controller
             'time_limit_minutes' => 'sometimes|required|integer|min:1|max:600',
             'show_score_immediately' => 'sometimes|boolean',
             'allow_answer_review' => 'sometimes|boolean',
+            'allow_exam_review' => 'sometimes|boolean',
             'questions' => 'required|array|min:1|max:200',
             'questions.*.id' => 'nullable|string|exists:questions,id',
             'questions.*.question_type' => 'nullable|string|in:choice,answer',
@@ -366,6 +369,7 @@ class FormController extends Controller
             'time_limit_minutes' => $validated['time_limit_minutes'] ?? $form->time_limit_minutes,
             'show_score_immediately' => $validated['show_score_immediately'] ?? $form->show_score_immediately,
             'allow_answer_review' => $validated['allow_answer_review'] ?? $form->allow_answer_review,
+            'allow_exam_review' => $validated['allow_exam_review'] ?? $form->allow_exam_review,
         ]);
 
         // อัปเดตชื่อใน ExamSession หลักให้ตรงกับชื่อฟอร์มด้วย

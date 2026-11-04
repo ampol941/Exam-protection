@@ -9,6 +9,7 @@ export function useQuestionForm() {
         time_limit_minutes: 60 as number | "",
         show_score_immediately: true,
         allow_answer_review: false,
+        allow_exam_review: true,
         questions: [] as any[],
     });
 

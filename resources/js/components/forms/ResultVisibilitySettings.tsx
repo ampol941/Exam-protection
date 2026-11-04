@@ -4,14 +4,15 @@ import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 type Props = {
     showScoreImmediately: boolean;
     allowAnswerReview: boolean;
-    onChange: (key: 'show_score_immediately' | 'allow_answer_review', value: boolean) => void;
+    allowExamReview: boolean;
+    onChange: (key: 'show_score_immediately' | 'allow_answer_review' | 'allow_exam_review', value: boolean) => void;
 };
 
 /**
  * ตั้งค่าการแสดงคะแนนและเฉลยให้นักเรียน
  * เฉลยจะแสดงหลังครูกด "เผยแพร่ผลสอบ" ในหน้าคุมสอบเท่านั้น (กันคนสอบเสร็จก่อนแคปเฉลยไปให้เพื่อน)
  */
-export default function ResultVisibilitySettings({ showScoreImmediately, allowAnswerReview, onChange }: Props) {
+export default function ResultVisibilitySettings({ showScoreImmediately, allowAnswerReview, allowExamReview, onChange }: Props) {
     return (
         <Box
             sx={{
@@ -49,6 +50,23 @@ export default function ResultVisibilitySettings({ showScoreImmediately, allowAn
                 <FormControlLabel
                     control={
                         <Switch
+                            checked={allowExamReview}
+                            onChange={(e) => onChange('allow_exam_review', e.target.checked)}
+                        />
+                    }
+                    label={
+                        <Box>
+                            <Typography variant="body2">ให้นักเรียนย้อนดูข้อสอบและคำตอบของตัวเองหลังส่ง</Typography>
+                            <Typography variant="caption" color="text.secondary">
+                                ดูได้ทันที ไม่แสดงเฉลยและไม่บอกว่าข้อไหนถูกผิด แต่คนที่ส่งก่อนอาจส่งต่อคำถามให้คนที่ยังสอบอยู่ได้
+                            </Typography>
+                        </Box>
+                    }
+                    sx={{ alignItems: 'flex-start', '& .MuiSwitch-root': { mt: -0.5 } }}
+                />
+                <FormControlLabel
+                    control={
+                        <Switch
                             checked={allowAnswerReview}
                             onChange={(e) => onChange('allow_answer_review', e.target.checked)}
                         />
@@ -57,7 +75,7 @@ export default function ResultVisibilitySettings({ showScoreImmediately, allowAn
                         <Box>
                             <Typography variant="body2">ให้นักเรียนดูเฉลยและข้อที่ตอบผิด</Typography>
                             <Typography variant="caption" color="text.secondary">
-                                เฉลยจะแสดงหลังอาจารย์กด "เผยแพร่ผลสอบ" เท่านั้น
+                                เฉลยจะแสดงหลังอาจารย์กด "เผยแพร่ผลสอบ" เท่านั้น ตอนกดเผยแพร่ระบบจะติ๊กแสดงเฉลยไว้ให้ และเอาออกได้
                             </Typography>
                         </Box>
                     }

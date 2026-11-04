@@ -579,6 +579,7 @@ export default function TabEdit({ formData }: any) {
         time_limit_minutes: (formData.time_limit_minutes ?? 60) as number | '',
         show_score_immediately: formData.show_score_immediately ?? true,
         allow_answer_review: formData.allow_answer_review ?? false,
+        allow_exam_review: formData.allow_exam_review ?? true,
         questions: formData.questions,
     });
 
@@ -781,6 +782,7 @@ const handleGoogleFormImport = useCallback(
                 <ResultVisibilitySettings
                     showScoreImmediately={form.data.show_score_immediately ?? true}
                     allowAnswerReview={form.data.allow_answer_review ?? false}
+                    allowExamReview={form.data.allow_exam_review ?? true}
                     onChange={(key, value) => form.setData(key, value)}
                 />
 

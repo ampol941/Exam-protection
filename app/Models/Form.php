@@ -23,6 +23,7 @@ class Form extends Model
         'time_limit_minutes',
         'show_score_immediately',
         'allow_answer_review',
+        'allow_exam_review',
     ];
 
     protected $attributes = [
@@ -31,6 +32,7 @@ class Form extends Model
         'time_limit_minutes' => 60,
         'show_score_immediately' => true,
         'allow_answer_review' => false,
+        'allow_exam_review' => true,
     ];
 
     protected function casts(): array
@@ -41,6 +43,7 @@ class Form extends Model
             'time_limit_minutes' => 'integer',
             'show_score_immediately' => 'boolean',
             'allow_answer_review' => 'boolean',
+            'allow_exam_review' => 'boolean',
         ];
     }
 

@@ -432,13 +432,19 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
     const [releaseOpen, setReleaseOpen] = useState(false);
     const [releaseLoading, setReleaseLoading] = useState(false);
     const [releaseError, setReleaseError] = useState<string | null>(null);
+    const [showAnswers, setShowAnswers] = useState(true);
+
+    // เปิดหน้าต่างเผยแพร่: ติ๊กแสดงเฉลยไว้ก่อนทุกครั้ง อาจารย์เอาออกเองได้
+    useEffect(() => {
+        if (releaseOpen) setShowAnswers(true);
+    }, [releaseOpen]);
 
     function submitRelease() {
         setReleaseLoading(true);
         setReleaseError(null);
         router.post(
             resultsReleased ? hideResults(exam.id).url : releaseResults(exam.id).url,
-            {},
+            resultsReleased ? {} : { show_answers: showAnswers },
             {
                 preserveScroll: true,
                 preserveState: true,
@@ -1120,13 +1126,20 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                                         คะแนน {resultSettings?.show_score_immediately ? '(แสดงอยู่แล้วตั้งแต่ส่ง)' : ''}
                                     </Typography>
                                 </li>
-                                <li>
-                                    <Typography variant="body2">
-                                        เฉลยและข้อที่ตอบผิด{' '}
-                                        {resultSettings?.allow_answer_review ? '' : '— ปิดอยู่ในการตั้งค่าแบบทดสอบ จะไม่แสดง'}
-                                    </Typography>
-                                </li>
                             </Box>
+                            <FormControlLabel
+                                control={
+                                    <Checkbox
+                                        checked={showAnswers}
+                                        onChange={(e) => setShowAnswers(e.target.checked)}
+                                    />
+                                }
+                                label={
+                                    <Typography variant="body2" fontWeight={600}>
+                                        แสดงเฉลยและข้อที่ตอบผิดให้นักเรียนด้วย
+                                    </Typography>
+                                }
+                            />
                             <Alert severity="warning" variant="outlined">
                                 ระบบจะ <b>ปิดรับผู้เข้าสอบใหม่</b> และผู้ที่ยังไม่ได้เริ่มสอบจะเริ่มไม่ได้
                             </Alert>

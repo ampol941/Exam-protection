@@ -760,6 +760,7 @@ const handleGoogleFormImport = useCallback(
                 <ResultVisibilitySettings
                     showScoreImmediately={form.data.show_score_immediately ?? true}
                     allowAnswerReview={form.data.allow_answer_review ?? false}
+                    allowExamReview={form.data.allow_exam_review ?? true}
                     onChange={(key, value) => form.setData(key, value)}
                 />
 
