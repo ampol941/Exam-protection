@@ -184,6 +184,13 @@ php artisan optimize:clear
     - Results are hints for the teacher, not proof, and no flag does not mean no copying.
   - The monitor has a "วิเคราะห์การลอก" button.
 
+### D9. Backups (`config/backup.php`)
+- Scheduled daily to the `google` disk (`GOOGLE_DRIVE_*`), kept for up to 2 years.
+- **Archives are encrypted** with `BACKUP_ARCHIVE_PASSWORD`. Without it they are written unencrypted, so every server must set it.
+- **Excluded**: `.env*`, `auth.json`, `storage/*.key`, `storage/logs`, `storage/framework`, `.git`, `vendor`, `node_modules`. Keep `public/uploads` in: question images are not in git, so backups are their only copy.
+- **Restoring needs two things that are not in the archive**: the password and a copy of `.env`. Store them separately.
+- To test without touching Google Drive, override `backup.backup.destination.disks` with a local disk and run `backup:run --only-to-disk`.
+
 ### E. Exam Import Engines
 1. **Google Forms Import (`App\Http\Controllers\GoogleFormController`)**:
    - **Public Link Parser (No OAuth Required)**: Parses public `docs.google.com/forms/.../viewform` or `forms.gle` links via `FB_PUBLIC_LOAD_DATA_` scraping, extracting questions, choices, images, and scores (defaulting to 1 point).

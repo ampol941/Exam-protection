@@ -26,6 +26,14 @@ return [
                 'exclude' => [
                     base_path('vendor'),
                     base_path('node_modules'),
+                    // ไฟล์ลับ: รหัสฐานข้อมูล รหัสผ่านของ backup และ secret อื่นๆ ต้องไม่ติดไปกับไฟล์สำรอง
+                    base_path('.env*'),
+                    base_path('auth.json'),
+                    storage_path('*.key'),
+                    // log มีชื่อผู้เข้าสอบ และ framework มีข้อมูลเซสชัน ไม่จำเป็นต่อการกู้คืน
+                    storage_path('logs'),
+                    storage_path('framework'),
+                    base_path('.git'),
                 ],
 
                 /*
