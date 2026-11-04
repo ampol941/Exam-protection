@@ -77,7 +77,9 @@ import { kick } from "@/actions/App/Http/Controllers/ExamController";
 import ExportDialog from '@/components/exams/ExportDialog';
 import RemainingTime from '@/components/exams/RemainingTime';
 import ExtendTimeDialog from '@/components/exams/ExtendTimeDialog';
-import { extendExamTime, extendParticipantTime, releaseResults, hideResults } from '@/actions/App/Http/Controllers/ExamController';
+import { extendExamTime, extendParticipantTime, releaseResults, hideResults, updateTimeLimit } from '@/actions/App/Http/Controllers/ExamController';
+import TimeLimitDialog from '@/components/exams/TimeLimitDialog';
+import TimerOutlinedIcon from '@mui/icons-material/TimerOutlined';
 import PublishIcon from '@mui/icons-material/Publish';
 import RateReviewIcon from '@mui/icons-material/RateReview';
 import { index as gradingIndex } from '@/actions/App/Http/Controllers/GradingController';
@@ -388,6 +390,27 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
             },
             onError: (errors: any) => setExtendError(errors?.minutes || 'เพิ่มเวลาไม่สำเร็จ'),
             onFinish: () => setExtendLoading(false),
+        });
+    }
+
+    const [timeLimitOpen, setTimeLimitOpen] = useState(false);
+    const [timeLimitLoading, setTimeLimitLoading] = useState(false);
+    const [timeLimitError, setTimeLimitError] = useState<string | null>(null);
+
+    function openTimeLimit() {
+        setTimeLimitError(null);
+        setTimeLimitOpen(true);
+    }
+
+    function submitTimeLimit(minutes: number) {
+        setTimeLimitLoading(true);
+        setTimeLimitError(null);
+        router.post(updateTimeLimit(exam.id).url, { minutes }, {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => setTimeLimitOpen(false),
+            onError: (errors: any) => setTimeLimitError(errors?.minutes || 'ตั้งเวลาสอบไม่สำเร็จ'),
+            onFinish: () => setTimeLimitLoading(false),
         });
     }
 
@@ -928,6 +951,7 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                             variant="outlined"
                             icon={<AlarmAddIcon sx={{ fontSize: 16 }} />}
                             label={`เวลาสอบ ${timeSettings?.time_limit_minutes ?? 60} นาที${timeSettings?.extra_minutes ? ` (+${timeSettings.extra_minutes} ทั้งห้อง)` : ''}`}
+                            onClick={openTimeLimit}
                             sx={{ fontWeight: 600 }}
                         />
                         <Tooltip title="รีเฟรชข้อมูลทันที">
@@ -1003,6 +1027,14 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                             ตรวจข้อเขียน
                         </Button>
                     )}
+
+                    <Button
+                        variant="outlined"
+                        startIcon={<TimerOutlinedIcon />}
+                        onClick={openTimeLimit}
+                    >
+                        ตั้งเวลาสอบ
+                    </Button>
 
                     <Button
                         variant="outlined"
@@ -1122,6 +1154,18 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                 error={extendError}
                 onClose={() => !extendLoading && setExtendTarget(null)}
                 onConfirm={submitExtend}
+            />
+
+            <TimeLimitDialog
+                open={timeLimitOpen}
+                current={timeSettings?.time_limit_minutes ?? 60}
+                min={timeSettings?.min_limit_minutes ?? 1}
+                max={timeSettings?.max_limit_minutes ?? 600}
+                inProgressCount={resultSettings?.in_progress_count ?? 0}
+                loading={timeLimitLoading}
+                error={timeLimitError}
+                onClose={() => !timeLimitLoading && setTimeLimitOpen(false)}
+                onConfirm={submitTimeLimit}
             />
 
             <ExportDialog

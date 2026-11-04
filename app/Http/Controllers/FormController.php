@@ -3,10 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\Form;
+use App\Services\ExamTimeService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class FormController extends Controller
@@ -347,6 +349,14 @@ class FormController extends Controller
         });
 
         $validated = $validator->validate();
+
+        if (isset($validated['time_limit_minutes'])) {
+            $timer = app(ExamTimeService::class);
+            $cutShort = $timer->studentsCutShortBy($this->ensureDefaultExamSession($form), (int) $validated['time_limit_minutes']);
+            if ($cutShort > 0) {
+                throw ValidationException::withMessages(['time_limit_minutes' => $timer->cutShortMessage($cutShort)]);
+            }
+        }
 
         $form->update([
             'title' => $validated['title'],

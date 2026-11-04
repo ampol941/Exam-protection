@@ -70,7 +70,10 @@ php artisan optimize:clear
   - `show.tsx` labels choices ก. ข. ค. ง. by displayed position, so neighbours saying "ตอบ ข" point to different answers.
 
 ### D3. Exam Time Limit & Extensions
-- `forms.time_limit_minutes` defaults to **60**. Teachers set it with `resources/js/components/forms/TimeLimitSetting.tsx` (1–600 minutes).
+- `forms.time_limit_minutes` defaults to **60**, and teachers can set it to 1–600 minutes in two places:
+  - **Create/edit form**: `resources/js/components/forms/TimeLimitSetting.tsx`. This saves the whole form, so it fails if any choice question has no answer key (common after a public Google Forms import).
+  - **Monitor page**: the "ตั้งเวลาสอบ" button opens `TimeLimitDialog.tsx`, which posts to `POST /exams/{exam}/time-limit` and saves only the time.
+- A reduction is refused, in both places, if any student who is still within their deadline would be left with under 5 minutes (`ExamTimeService::studentsCutShortBy`).
 - The clock starts at `exam_participants.started_at`, which is set on the first `startExam` and never reset.
 - Teachers can add time to the whole session (`exam_sessions.extra_minutes`) or to one student (`exam_participants.extra_minutes`). The combined extra is **capped at 30 minutes per student**.
   - Routes: `POST /exams/{exam}/extend-time` and `POST /exams/{exam}/extend-time/{participant}`.

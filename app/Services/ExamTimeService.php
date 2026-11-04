@@ -16,6 +16,11 @@ class ExamTimeService
 {
     public const DEFAULT_LIMIT_MINUTES = 60;
     public const MAX_EXTRA_MINUTES = 30;
+    public const MIN_LIMIT_MINUTES = 1;
+    public const MAX_LIMIT_MINUTES = 600;
+
+    /** ลดเวลาสอบระหว่างสอบได้ ถ้าผู้เข้าสอบทุกคนยังเหลือเวลาอย่างน้อยเท่านี้ */
+    public const MIN_MINUTES_LEFT_AFTER_REDUCTION = 5;
 
     /**
      * เวลาผ่อนผันหลังหมดเวลา: คำตอบที่ค้างอยู่ในเครื่องตอนเน็ตหลุด (เก็บใน localStorage)
@@ -28,6 +33,36 @@ class ExamTimeService
         $exam->loadMissing('form');
 
         return (int) ($exam->form->time_limit_minutes ?? self::DEFAULT_LIMIT_MINUTES);
+    }
+
+    /**
+     * จำนวนผู้เข้าสอบที่จะเหลือเวลาน้อยเกินไปถ้าลดเวลาสอบเป็น $newLimit นาที
+     * ไม่นับคนที่เลยเส้นตายเดิมไปแล้ว (เช่น ปิดหน้าจอหนีไป) เพราะการลดเวลาไม่กระทบคนกลุ่มนี้
+     */
+    public function studentsCutShortBy(ExamSession $exam, int $newLimit): int
+    {
+        if ($newLimit >= $this->limitMinutes($exam)) {
+            return 0;
+        }
+
+        $earliestAllowed = now()->addMinutes(self::MIN_MINUTES_LEFT_AFTER_REDUCTION);
+
+        return $exam->participants()
+            ->whereIn('status', ['started', 'paused'])
+            ->whereNotNull('started_at')
+            ->get()
+            ->filter(function (ExamParticipant $participant) use ($exam, $newLimit, $earliestAllowed) {
+                $minutes = $newLimit + $this->effectiveExtraMinutes($participant, $exam);
+
+                return !$this->isOverdue($participant, $exam)
+                    && $participant->started_at->copy()->addMinutes($minutes)->lessThan($earliestAllowed);
+            })
+            ->count();
+    }
+
+    public function cutShortMessage(int $count): string
+    {
+        return "ลดเวลาไม่ได้: ผู้เข้าสอบ {$count} คนจะเหลือเวลาไม่ถึง " . self::MIN_MINUTES_LEFT_AFTER_REDUCTION . ' นาที';
     }
 
     /**

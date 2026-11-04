@@ -89,6 +89,7 @@ Route::prefix('exams')->group(function () {
             Route::post('/{exam}/cheat/allow/{participant}', [ExamController::class, 'allowCheat'])->name('exams.allow-cheat');
             Route::post('/{exam}/cheat/ban/{participant}', [ExamController::class, 'banCheat'])->name('exams.ban-cheat');
             Route::get('/{exam}/monitor', [ExamController::class, 'monitor'])->name('exams.monitor');
+            Route::post('/{exam}/time-limit', [ExamController::class, 'updateTimeLimit'])->name('exams.time-limit');
             Route::post('/{exam}/extend-time', [ExamController::class, 'extendExamTime'])->name('exams.extend-time');
             Route::post('/{exam}/release-results', [ExamController::class, 'releaseResults'])->name('exams.release-results');
             Route::get('/{exam}/grading', [\App\Http\Controllers\GradingController::class, 'index'])->name('exams.grading');

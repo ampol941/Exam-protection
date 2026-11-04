@@ -712,6 +712,8 @@ private function ensureExamOpen(ExamSession $exam)
                 'extra_minutes' => (int) $exam->extra_minutes,
                 'extension_remaining' => $timer->remainingExamExtensionMinutes($exam),
                 'max_extra_minutes' => ExamTimeService::MAX_EXTRA_MINUTES,
+                'min_limit_minutes' => ExamTimeService::MIN_LIMIT_MINUTES,
+                'max_limit_minutes' => ExamTimeService::MAX_LIMIT_MINUTES,
                 'server_now' => now()->format('Y-m-d\TH:i:s.vP'),
             ],
             'cheatHistory' => session('cheatHistory', []),
@@ -892,6 +894,29 @@ public function allowCheat(Request $request, ExamSession $exam, ExamParticipant 
     /**
      * ครูเพิ่มเวลาให้ทั้งรอบสอบ (รวมแล้วไม่เกิน 30 นาที)
      */
+    public function updateTimeLimit(Request $request, ExamSession $exam)
+    {
+        $this->ensureExamOwner($exam);
+
+        $validated = $request->validate([
+            'minutes' => ['required', 'integer', 'min:' . ExamTimeService::MIN_LIMIT_MINUTES, 'max:' . ExamTimeService::MAX_LIMIT_MINUTES],
+        ], [
+            'minutes.required' => 'กรุณาระบุเวลาสอบ',
+            'minutes.integer' => 'เวลาสอบต้องเป็นจำนวนเต็ม (นาที)',
+            'minutes.min' => 'เวลาสอบต้องอย่างน้อย ' . ExamTimeService::MIN_LIMIT_MINUTES . ' นาที',
+            'minutes.max' => 'เวลาสอบต้องไม่เกิน ' . ExamTimeService::MAX_LIMIT_MINUTES . ' นาที',
+        ]);
+
+        $cutShort = $this->timer()->studentsCutShortBy($exam, $validated['minutes']);
+        if ($cutShort > 0) {
+            return back()->withErrors(['minutes' => $this->timer()->cutShortMessage($cutShort)]);
+        }
+
+        $exam->form->update(['time_limit_minutes' => $validated['minutes']]);
+
+        return back()->with('success', "ตั้งเวลาสอบเป็น {$validated['minutes']} นาทีแล้ว");
+    }
+
     public function extendExamTime(Request $request, ExamSession $exam)
     {
         $this->ensureExamOwner($exam);

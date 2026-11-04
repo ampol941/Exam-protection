@@ -123,6 +123,11 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
             if (added > 0) {
                 setExtensionNotice(`อาจารย์เพิ่มเวลาสอบให้ ${added} นาที`);
             }
+        } else if (prev !== null && next !== null && next < prev) {
+            const removed = Math.round((prev - next) / 60000);
+            if (removed > 0) {
+                setExtensionNotice(`อาจารย์ปรับเวลาสอบ เวลาลดลง ${removed} นาที`);
+            }
         }
         deadlineMsRef.current = next;
         setDeadlineMs(next);
