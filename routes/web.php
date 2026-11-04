@@ -4,6 +4,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ExamController;
 use App\Http\Controllers\FormController;
 use App\Http\Controllers\GoogleFormController;
+use App\Http\Controllers\LegalPageController;
 use App\Http\Controllers\WordImportController;
 use App\Http\Middleware\EnsureExamStudent;
 use Illuminate\Support\Facades\Route;
@@ -22,17 +23,12 @@ Route::get('/error', function () {
 });
 
 Route::middleware(['auth:web'])->prefix('google')->name('google.')->group(function () {
-    Route::get('/auth', [GoogleFormController::class, 'auth'])->name('auth');
-    Route::get('/callback', [GoogleFormController::class, 'callback'])->name('callback');
-    Route::get('/session', [GoogleFormController::class, 'checkSession'])->name('session');
-    Route::post('/config', [GoogleFormController::class, 'saveConfig'])->name('config');
-    Route::post('/logout', [GoogleFormController::class, 'logout'])->name('logout');
     Route::match(['get', 'post'], '/import', [GoogleFormController::class, 'import'])->name('import');
     Route::get('/form/{formId}', [GoogleFormController::class, 'getForm'])->name('form');
 });
 
-Route::view('/privacy-policy', 'privacy-policy');
-Route::view('/terms-of-service', 'terms-of-service');
+Route::get('/privacy-policy', [LegalPageController::class, 'privacy']);
+Route::get('/terms-of-service', [LegalPageController::class, 'terms']);
 
 Route::middleware(['guest:web'])->group(function () {
     Route::prefix('auth')->group(function () {

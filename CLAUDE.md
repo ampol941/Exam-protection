@@ -46,7 +46,7 @@ php artisan optimize:clear
 
 ### B2. Authorization
 - Teacher-only exam routes (`monitor`, `kick`, `open`/`close`, `cheat-history`, `cheat/allow`, `cheat/ban`, `export/*`, `DELETE /exams/{exam}`) sit under `auth:web`, and every such `ExamController` action starts with `ensureExamOwner()` / `ensureExamOwnerOfParticipant()`.
-- All `/google/*` routes require `auth:web`. `saveConfig` only accepts `[A-Za-z0-9._-]` because it writes to `.env`.
+- All `/google/*` routes require `auth:web`.
 - `showExam` hides `question_answer` and `choices.is_correct` before sending questions to students. Do not send answer keys to the student guard.
 - Student answers are saved with bound query-builder updates (`syncAnswersFromPayload`). Never build SQL by string concatenation.
 
@@ -187,7 +187,7 @@ php artisan optimize:clear
 ### E. Exam Import Engines
 1. **Google Forms Import (`App\Http\Controllers\GoogleFormController`)**:
    - **Public Link Parser (No OAuth Required)**: Parses public `docs.google.com/forms/.../viewform` or `forms.gle` links via `FB_PUBLIC_LOAD_DATA_` scraping, extracting questions, choices, images, and scores (defaulting to 1 point).
-   - **OAuth Mode + Dynamic Config (`GoogleConfigDialog.tsx`)**: Allows teachers to input Google Client ID & Secret directly from the UI if they want to import private forms with answer keys via Google Forms API.
+   - **No Google account connection**: the OAuth flow was removed, so only forms shared with "anyone with the link" can be imported, and teachers pick answer keys by hand afterwards. `google/apiclient` stays because Google Drive backups need it (`GOOGLE_DRIVE_*`).
 2. **Microsoft Word (`.docx`) Import (`App\Services\WordExamParserService` & `WordImportController`)**:
    - Parses `.docx` files (`word/document.xml` + `word/_rels/document.xml.rels`).
    - Supports multi-line and inline choices (`ก. ข. ค. ง.`, `A. B. C. D.`, `1) 2) 3) 4)`).
@@ -204,10 +204,12 @@ php artisan optimize:clear
 ## 4. Key Directory Map
 - `app/Http/Controllers/ExamController.php` — Student join, exam taking, autosave, anti-cheat logging, grading, teacher monitor, and Excel export.
 - `app/Http/Controllers/FormController.php` — Form CRUD, image upload, auto `ExamSession` provisioning, and link sharing.
-- `app/Http/Controllers/GoogleFormController.php` — Public & OAuth Google Form importer.
+- `app/Http/Controllers/GoogleFormController.php` — Public-link Google Form importer.
 - `app/Http/Controllers/WordImportController.php` & `app/Services/WordExamParserService.php` — Word `.docx` exam & image parser.
 - `resources/js/pages/exams/join.tsx` — Student registration page (11-digit numeric validation).
 - `resources/js/pages/exams/show.tsx` — Student exam-taking interface with anti-cheat sensors & autosave queue.
 - `resources/js/pages/exams/monitor.tsx` — Real-time teacher proctoring dashboard (Echo + 3s auto-sync).
 - `resources/js/pages/forms/list.tsx` & `edit.tsx` — Form management, Word/Google import dialogs, and QR Code share modal.
 - `resources/views/privacy-policy.blade.php` & `terms-of-service.blade.php` — Public legal pages using `resources/views/layouts/app.blade.php`.
+  - `App\Http\Controllers\LegalPageController` sets `$backUrl`, so the back buttons return to the page the visitor came from (same site only).
+  - The privacy policy states concrete facts about retention, backups, encryption, and collected data. Update it when any of those change.

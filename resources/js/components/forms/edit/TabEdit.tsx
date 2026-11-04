@@ -1,7 +1,6 @@
 import WordImportDialog from "@/components/forms/WordImportDialog";
 import DescriptionIcon from "@mui/icons-material/Description";
-import GoogleConfigDialog from "@/components/forms/GoogleConfigDialog";
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback } from 'react';
 import {
     Box,
     Paper,
@@ -16,16 +15,12 @@ import {
     CircularProgress,
     Alert,
     Snackbar,
-    Avatar,
-    Chip,
-    Divider,
     useMediaQuery,
     useTheme,
     IconButton,
 } from '@mui/material';
 import AddIcon from "@mui/icons-material/Add";
 import GoogleIcon from '@mui/icons-material/Google';
-import LogoutIcon from '@mui/icons-material/Logout';
 import CloseIcon from '@mui/icons-material/Close';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { DragDropContext, Droppable } from "@hello-pangea/dnd";
@@ -33,7 +28,6 @@ import { useForm } from "@inertiajs/react";
 import QuestionItem from "./QuestionItem";
 import { update } from "@/actions/App/Http/Controllers/FormController";
 
-import { csrfHeaders } from '@/lib/csrf';
 import ShuffleSettings from '@/components/forms/ShuffleSettings';
 import TimeLimitSetting from '@/components/forms/TimeLimitSetting';
 import ResultVisibilitySettings from '@/components/forms/ResultVisibilitySettings';
@@ -149,137 +143,20 @@ const transformGoogleFormData = (data: any, startingOrder: number) => {
     };
 };
 
-function useGoogleSession() {
-    const [session, setSession] = useState<{
-        loading: boolean;
-        authenticated: boolean;
-        user: any;
-        configured: boolean;
-        redirect_uri: string;
-    }>({
-        loading: true,
-        authenticated: false,
-        user: null,
-        configured: false,
-        redirect_uri: "",
-    });
-
-    const checkSession = useCallback(async () => {
-        setSession((prev) => ({ ...prev, loading: true }));
-
-        try {
-            const response = await fetch('/google/session', {
-                method: 'GET',
-                headers: {
-                    Accept: 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                },
-                credentials: 'same-origin',
-            });
-
-            if (!response.ok) {
-                throw new Error('Failed to check session');
-            }
-
-            const data = await response.json();
-            setSession({
-                loading: false,
-                authenticated: Boolean(data.authenticated),
-                user: data.user,
-                configured: Boolean(data.configured),
-                redirect_uri: data.redirect_uri || "",
-            });
-
-            return data;
-        } catch {
-            setSession({
-                loading: false,
-                authenticated: false,
-                user: null,
-            });
-            return { authenticated: false, user: null };
-        }
-    }, []);
-
-    const logout = useCallback(async () => {
-        try {
-            await fetch('/google/logout', {
-                method: 'POST',
-                headers: {
-                    Accept: 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    ...csrfHeaders(),
-                },
-                credentials: 'same-origin',
-            });
-
-            setSession({
-                loading: false,
-                authenticated: false,
-                user: null,
-            });
-
-            return true;
-        } catch {
-            return false;
-        }
-    }, []);
-
-    const redirectToLogin = useCallback(() => {
-        const currentPath = window.location.pathname + window.location.search;
-        window.location.href = `/google/auth?redirect_to=${encodeURIComponent(currentPath)}`;
-    }, []);
-
-    useEffect(() => {
-        checkSession();
-    }, [checkSession]);
-
-    return {
-        ...session,
-        checkSession,
-        logout,
-        redirectToLogin,
-    };
-}
-
-function GoogleFormImportDialog({ open, onClose, onImport, googleSession }: any) {
+function GoogleFormImportDialog({ open, onClose, onImport }: any) {
     const [formInput, setFormInput] = useState('');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
-    const [loggingOut, setLoggingOut] = useState(false);
 
     const theme = useTheme();
     const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
 
-    const { authenticated, user, logout, redirectToLogin, checkSession, configured, redirect_uri } = googleSession;
-    const [configDialogOpen, setConfigDialogOpen] = useState(false);
-
-    const handleConnectGoogle = () => {
-        if (configured) {
-            redirectToLogin();
-        } else {
-            setConfigDialogOpen(true);
-        }
-    };
-
-    useEffect(() => {
-        if (open) {
-            checkSession();
-        }
-    }, [open, checkSession]);
-
     const handleClose = useCallback(() => {
-        if (loading || loggingOut) return;
+        if (loading) return;
         setFormInput('');
         setError('');
         onClose();
-    }, [loading, loggingOut, onClose]);
-
-    const handleLogout = useCallback(async () => {
-        setLoggingOut(true);
-        await logout();
-        setLoggingOut(false);
-    }, [logout]);
+    }, [loading, onClose]);
 
     const handleImport = useCallback(async () => {
         setError('');
@@ -370,7 +247,7 @@ function GoogleFormImportDialog({ open, onClose, onImport, googleSession }: any)
                 </Box>
                 <IconButton
                     onClick={handleClose}
-                    disabled={loading || loggingOut}
+                    disabled={loading}
                     size="small"
                     sx={{ ml: 1 }}
                 >
@@ -446,82 +323,6 @@ function GoogleFormImportDialog({ open, onClose, onImport, googleSession }: any)
                     </Box>
                 )}
 
-                <Divider sx={{ my: 2.5 }} />
-
-                <Paper
-                    variant="outlined"
-                    sx={{
-                        p: 1.5,
-                        bgcolor: 'grey.50',
-                        borderRadius: 2,
-                    }}
-                >
-                    {authenticated && user ? (
-                        <Box
-                            sx={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                gap: 1.5,
-                                flexWrap: 'wrap',
-                            }}
-                        >
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
-                                <Avatar
-                                    src={user?.picture}
-                                    alt={user?.name}
-                                    sx={{ width: 34, height: 34 }}
-                                >
-                                    <GoogleIcon fontSize="small" />
-                                </Avatar>
-                                <Box sx={{ minWidth: 0 }}>
-                                    <Typography variant="body2" fontWeight={600} noWrap>
-                                        {user?.name || 'เชื่อมต่อบัญชี Google แล้ว'}
-                                    </Typography>
-                                    <Typography variant="caption" color="text.secondary" noWrap display="block">
-                                        {user?.email} (ดึงเฉลยจากโหมด Quiz อัตโนมัติ)
-                                    </Typography>
-                                </Box>
-                            </Box>
-                            <Button
-                                size="small"
-                                color="inherit"
-                                startIcon={<LogoutIcon fontSize="small" />}
-                                onClick={handleLogout}
-                                disabled={loggingOut || loading}
-                            >
-                                {loggingOut ? 'กำลังออก...' : 'ยกเลิกเชื่อมต่อ'}
-                            </Button>
-                        </Box>
-                    ) : (
-                        <Stack
-                            direction={{ xs: 'column', sm: 'row' }}
-                            alignItems={{ xs: 'flex-start', sm: 'center' }}
-                            justifyContent="space-between"
-                            spacing={1}
-                        >
-                            <Typography variant="caption" color="text.secondary">
-                                ไม่จำเป็นต้องล็อกอินสำหรับฟอร์มสาธารณะ (หรือเชื่อมต่อ Google หากต้องการดึงเฉลยที่ซ่อนอยู่ในฟอร์มส่วนตัวของคุณ)
-                            </Typography>
-                            <Button
-                                size="small"
-                                variant="contained"
-                                startIcon={<GoogleIcon fontSize="small" />}
-                                onClick={handleConnectGoogle}
-                                disabled={loading}
-                                sx={{
-                                    whiteSpace: 'nowrap',
-                                    borderRadius: 1.5,
-                                    bgcolor: '#4285f4',
-                                    '&:hover': { bgcolor: '#3367d6' },
-                                    fontWeight: 600,
-                                }}
-                            >
-                                เชื่อมต่อ Google
-                            </Button>
-                        </Stack>
-                    )}
-                </Paper>
             </DialogContent>
 
             <DialogActions
@@ -535,7 +336,7 @@ function GoogleFormImportDialog({ open, onClose, onImport, googleSession }: any)
             >
                 <Button
                     onClick={handleClose}
-                    disabled={loading || loggingOut}
+                    disabled={loading}
                     variant={isMobile ? 'outlined' : 'text'}
                     sx={{ borderRadius: 2 }}
                 >
@@ -544,7 +345,7 @@ function GoogleFormImportDialog({ open, onClose, onImport, googleSession }: any)
                 <Button
                     onClick={handleImport}
                     variant="contained"
-                    disabled={loading || loggingOut || !formInput.trim()}
+                    disabled={loading || !formInput.trim()}
                     sx={{
                         borderRadius: 2,
                         bgcolor: '#673ab7',
@@ -556,15 +357,6 @@ function GoogleFormImportDialog({ open, onClose, onImport, googleSession }: any)
                     {loading ? 'กำลังนำเข้า...' : 'นำเข้าข้อสอบ'}
                 </Button>
             </DialogActions>
-            <GoogleConfigDialog
-                open={configDialogOpen}
-                onClose={() => setConfigDialogOpen(false)}
-                redirectUri={redirect_uri}
-                onConfigSaved={() => {
-                    checkSession();
-                    setConfigDialogOpen(false);
-                }}
-            />
         </Dialog>
     );
 }
@@ -583,7 +375,6 @@ export default function TabEdit({ formData }: any) {
         questions: formData.questions,
     });
 
-    const googleSession = useGoogleSession();
     const theme = useTheme();
     const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
 
@@ -796,21 +587,6 @@ const handleGoogleFormImport = useCallback(
                         gap: 2,
                     }}
                 >
-                    {googleSession.authenticated && googleSession.user && !isMobile && (
-                        <Chip
-                            avatar={<Avatar src={googleSession.user.picture} />}
-                            label={googleSession.user.email}
-                            size="small"
-                            variant="outlined"
-                            sx={{
-                                maxWidth: 250,
-                                '& .MuiChip-label': {
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                },
-                            }}
-                        />
-                    )}
                     <Button
                         variant="outlined"
                         startIcon={<DescriptionIcon sx={{ color: "#2b579a" }} />}
@@ -920,7 +696,6 @@ const handleGoogleFormImport = useCallback(
                 open={importDialogOpen}
                 onClose={() => setImportDialogOpen(false)}
                 onImport={handleGoogleFormImport}
-                googleSession={googleSession}
             />
 
             <WordImportDialog

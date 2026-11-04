@@ -15,15 +15,15 @@
             </nav>
             <h1 class="h2 fw-bold mb-0 text-dark">ข้อกำหนดการใช้งาน</h1>
         </div>
-        <a href="/" class="btn btn-outline-secondary d-inline-flex align-items-center gap-1.5 px-3 py-2 shadow-sm rounded-3">
+        <a href="{{ $backUrl ?? '/' }}" class="btn btn-outline-secondary d-inline-flex align-items-center gap-1.5 px-3 py-2 shadow-sm rounded-3">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
                 <path fill-rule="evenodd" d="M15 8a.5.5 0 0 0-.5-.5H2.707l3.147-3.146a.5.5 0 1 0-.708-.708l-4 4a.5.5 0 0 0 0 .708l4 4a.5.5 0 0 0 .708-.708L2.707 8.5H14.5A.5.5 0 0 0 15 8z"/>
             </svg>
-            กลับสู่หน้าหลัก
+            ย้อนกลับ
         </a>
     </div>
 
-    <p class="text-muted">อัปเดตล่าสุด: {{ date('d F Y') }}</p>
+    <p class="text-muted">อัปเดตล่าสุด: 4 พฤศจิกายน 2569</p>
 
     <div class="card border-0 shadow-sm rounded-4 mb-4 p-4 bg-white">
         <p class="lead mb-0 text-secondary" style="font-size: 1.05rem;">
@@ -64,17 +64,14 @@
         <li>ละเมิดทรัพย์สินทางปัญญาของผู้อื่น</li>
     </ul>
 
-    <h4 class="mt-4">การเชื่อมต่อบัญชี Google</h4>
+    <h4 class="mt-4">การนำเข้าจาก Google Form</h4>
     <p>
-        บริการใช้ระบบ Google OAuth เพื่อเชื่อมต่อบัญชีผู้ใช้
-        โดยการเชื่อมต่อบัญชี Google ผู้ใช้ยินยอมให้เราเข้าถึงข้อมูลตามขอบเขตสิทธิ์
-        (scopes) ที่แสดงในหน้าขออนุญาตของ Google
+        ผู้ใช้สามารถนำเข้าแบบทดสอบได้โดยวางลิงก์ Google Form ที่เปิดให้ทุกคนที่มีลิงก์เข้าถึงได้
     </p>
     <ul>
-        <li>การเข้าถึง Google Forms จะจำกัดเฉพาะการอ่านโครงสร้างแบบทดสอบเท่านั้น</li>
-        <li>เราจะไม่เข้าถึงหรือจัดเก็บคำตอบที่ผู้ใช้กรอกใน Google Forms</li>
-        <li>ผู้ใช้สามารถยกเลิกการเชื่อมต่อบัญชี Google ได้ตลอดเวลา
-            ผ่านการตั้งค่าในบริการหรือผ่าน Google Account Permissions</li>
+        <li>ระบบไม่เชื่อมต่อกับบัญชี Google ของผู้ใช้</li>
+        <li>ระบบดึงเฉพาะโครงสร้างแบบทดสอบ และไม่เข้าถึงคำตอบที่ผู้ตอบกรอกใน Google Form</li>
+        <li>ผู้ใช้ต้องตรวจคำถามและเลือกเฉลยเองก่อนบันทึก</li>
     </ul>
 
     <h4 class="mt-4">สิทธิ์ในเนื้อหา</h4>
@@ -151,12 +148,12 @@
     <div class="card bg-white border-0 shadow-sm rounded-4 mt-5 p-4 text-center">
         <div class="card-body">
             <h5 class="fw-bold mb-2">เสร็จสิ้นการอ่านข้อกำหนด</h5>
-            <p class="text-muted small mb-3">คุณสามารถย้อนกลับไปยังหน้าหลักเพื่อเริ่มสร้าง จัดการ หรือทำแบบทดสอบได้ทันที</p>
-            <a href="/" class="btn btn-primary px-4 py-2 rounded-3 d-inline-flex align-items-center gap-2 shadow-sm">
+            <p class="text-muted small mb-3">คุณสามารถย้อนกลับไปยังหน้าก่อนหน้าเพื่อเริ่มสร้าง จัดการ หรือทำแบบทดสอบได้ทันที</p>
+            <a href="{{ $backUrl ?? '/' }}" class="btn btn-primary px-4 py-2 rounded-3 d-inline-flex align-items-center gap-2 shadow-sm">
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
                     <path d="M8.707 1.5a1 1 0 0 0-1.414 0L.646 8.146a.5.5 0 0 0 .708.708L2 8.207V13.5A1.5 1.5 0 0 0 3.5 15h9a1.5 1.5 0 0 0 1.5-1.5V8.207l.646.647a.5.5 0 0 0 .708-.708L13 5.793V2.5a.5.5 0 0 0-.5-.5h-1a.5.5 0 0 0-.5.5v1.293zM13 7.207V13.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5V7.207l5-5z"/>
                 </svg>
-                กลับสู่หน้าหลัก
+                ย้อนกลับ
             </a>
         </div>
     </div>
