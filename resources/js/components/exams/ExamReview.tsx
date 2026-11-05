@@ -16,8 +16,6 @@ export type ExamReviewItem = {
 
 type Props = {
     items: ExamReviewItem[];
-    /** พื้นหลังลายน้ำชื่อ-รหัสนักเรียน */
-    watermark?: string;
     choiceLabels: string[];
 };
 
@@ -29,7 +27,7 @@ function isAnswered(item: ExamReviewItem) {
  * ย้อนดูข้อสอบและคำตอบของตัวเองหลังส่ง อ่านอย่างเดียว ไม่มีเฉลย
  * แสดงทีละข้อเหมือนตอนสอบ เพื่อไม่ให้แคปทีเดียวได้ทั้งชุดขณะที่คนอื่นอาจยังสอบอยู่
  */
-export default function ExamReview({ items, watermark, choiceLabels }: Props) {
+export default function ExamReview({ items, choiceLabels }: Props) {
     const [index, setIndex] = useState(0);
     const item = items[index];
 
@@ -79,7 +77,6 @@ export default function ExamReview({ items, watermark, choiceLabels }: Props) {
                     p: 2.5,
                     borderRadius: 2,
                     border: '1px solid #E8EBF0',
-                    backgroundImage: watermark || 'none',
                 }}
             >
                 <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1} sx={{ mb: 1 }}>

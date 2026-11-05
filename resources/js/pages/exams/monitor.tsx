@@ -473,7 +473,7 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
         type: "kick" | "allow" | "block";
         student: any;
     }>(null);
-    const [resetAnswers, setResetAnswers] = useState(true);
+    const [resetAnswers, setResetAnswers] = useState(false);
 
     const [paginationModel, setPaginationModel] = useState({
         page: (participants?.current_page || 1) - 1,
@@ -612,6 +612,8 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
     }, [exam.id]);
 
     function openConfirm(type, student) {
+        // ต้องติ๊กใหม่ทุกครั้ง กันการลบคำตอบของนักเรียนโดยไม่ตั้งใจ
+        setResetAnswers(false);
         setConfirmAction({ type, student });
         setConfirmOpen(true);
     }
@@ -1623,7 +1625,7 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                                             รีเซ็ตคำตอบและสุ่มข้อสอบใหม่
                                         </Typography>
                                         <Typography variant="caption" color="text.secondary">
-                                            ลบคำตอบที่ตอบไปแล้วทั้งหมดและสุ่มลำดับข้อสอบใหม่
+                                            ไม่ติ๊ก: นักเรียนทำต่อโดยคำตอบเดิมอยู่ครบ ติ๊ก: ลบคำตอบทั้งหมดอย่างถาวร และกู้คืนไม่ได้
                                         </Typography>
                                     </Box>
                                 }

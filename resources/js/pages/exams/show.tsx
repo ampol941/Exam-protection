@@ -52,6 +52,7 @@ import { UAParser } from 'ua-parser-js';
 import { submitExam, startExam, cheat, forceSubmitExam, timeStatus, showResult, autosave } from '@/actions/App/Http/Controllers/ExamController';
 import { csrfHeaders } from '@/lib/csrf';
 import InAppBrowserGuard from '@/components/exams/InAppBrowserGuard';
+import { ExamThemeProvider, ExamThemeToggle } from '@/components/exams/ExamTheme';
 import { useInAppBrowser } from '@/lib/inAppBrowser';
 import ExamTimer from '@/components/exams/Timer';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
@@ -66,26 +67,19 @@ const savedPulse = keyframes`
     100% { box-shadow: 0 0 0 10px rgba(46, 125, 50, 0); transform: scale(1); }
 `;
 
-// ลายน้ำระบุตัวตน: ชื่อ / รหัส / ห้อง เรียงสลับฟันปลาเอียงทั่วหน้าจอ (ภาพแคปหลุดไปจะรู้ว่ามาจากใคร)
-function examWatermark(name: string, number: string, room: string) {
-    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
-    const line1 = esc(name);
-    const line2 = esc(`${number} • ห้อง ${room}`);
-    // tile 360x220: แถวบนชิดซ้าย แถวล่างเยื้องครึ่งช่อง → สลับฟันปลาเมื่อปูต่อกัน
-    const block = (x: number, y: number) =>
-        `<g transform='rotate(-24 ${x} ${y})'>` +
-        `<text x='${x}' y='${y}' font-family='Sarabun,Tahoma,sans-serif' font-size='15' font-weight='700' fill='rgba(30,41,59,0.10)'>${line1}</text>` +
-        `<text x='${x}' y='${y + 19}' font-family='Sarabun,Tahoma,sans-serif' font-size='13' fill='rgba(30,41,59,0.10)'>${line2}</text>` +
-        `</g>`;
-    const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='360' height='220'>${block(10, 80)}${block(190, 190)}</svg>`;
-    return `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}")`;
-}
-
 // ป้ายตัวเลือกตามตำแหน่งที่แสดง (ลำดับตัวเลือกถูกสลับแยกตามผู้เข้าสอบ)
 const THAI_CHOICE_LABELS = ['ก', 'ข', 'ค', 'ง', 'จ', 'ฉ', 'ช', 'ซ', 'ฌ', 'ญ'];
 const choiceLabel = (index: number) => THAI_CHOICE_LABELS[index] ?? String(index + 1);
 
-export default function Show({ exam, questions, questions_count, time_limit_minutes, deadline, server_now, exam_closed }: any) {
+export default function Show(props: any) {
+    return (
+        <ExamThemeProvider>
+            <ExamPage {...props} />
+        </ExamThemeProvider>
+    );
+}
+
+function ExamPage({ exam, questions, questions_count, time_limit_minutes, deadline, server_now, exam_closed }: any) {
     const theme = useTheme();
     const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
     const { auth } = usePage().props;
@@ -272,10 +266,6 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
         questionTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, [totalQuestions, questionIndexKey]);
 
-    const studentInfo = (auth as any)?.student;
-    const watermarkBg = studentInfo
-        ? examWatermark(String(studentInfo.name ?? ''), String(studentInfo.number ?? ''), String(studentInfo.room ?? ''))
-        : null;
     const [isOnline, setIsOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
     const isSyncingRef = useRef(false);
     const retryCountRef = useRef(0);
@@ -425,6 +415,12 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
         persistPending();
 
         if (outcome === 'auth') {
+            // ถูกพัก: คำตอบอยู่ในคิว และจะส่งได้เองหลังครูอนุญาต ไม่ใช่ข้อผิดพลาด
+            if (data?.status === 'paused') {
+                setSyncStatus("pending");
+                return;
+            }
+
             setSyncStatus("error");
             setSyncErrorMessage(
                 data?.status === 'banned'
@@ -1157,7 +1153,7 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
     return (
         <Box
             sx={{
-                background: `linear-gradient(180deg, ${alpha(theme.palette.primary.main, 0.03)} 0%, #f8f9fa 100%)`,
+                background: `linear-gradient(180deg, ${alpha(theme.palette.primary.main, 0.03)} 0%, ${theme.palette.background.default} 100%)`,
                 minHeight: '100vh',
                 pb: 12,
                 userSelect: "none",
@@ -1165,6 +1161,11 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
                 WebkitTouchCallout: "none",
             }}
         >
+            {/* ชิดซ้าย เพราะนาฬิกาลอยอยู่มุมขวาบน */}
+            <Stack direction="row" sx={{ maxWidth: 700, mx: 'auto', px: 2, pt: 2 }}>
+                <ExamThemeToggle />
+            </Stack>
+
 
             <Paper
                 elevation={0}
@@ -1457,7 +1458,7 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
                 </Fade>
             )}
 
-            {show && (
+            {show && questions && (
                 <Box sx={{ maxWidth: 700, mx: 'auto', mt: 3, px: { xs: 1.5, sm: 2 } }}>
                     {/* แถบแสดงความคืบหน้าการทำข้อสอบ */}
                     <Paper
@@ -1664,6 +1665,8 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
                                                         maxWidth: "100%",
                                                         objectFit: "contain",
                                                         borderRadius: 2,
+                                                        // รูปพื้นโปร่งใสมักมีตัวอักษรสีดำ ต้องมีพื้นขาวทุกธีมจึงจะอ่านได้
+                                                        bgcolor: '#fff',
                                                         border: `1px solid ${theme.palette.divider}`,
                                                     }}
                                                 />
@@ -1703,7 +1706,7 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
                                                             : theme.palette.divider
                                                             }`,
                                                         bgcolor: answers[q.id] === c.id
-                                                            ? alpha(theme.palette.primary.main, 0.04)
+                                                            ? alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.16 : 0.04)
                                                             : 'transparent',
                                                         transition: 'all 0.2s ease',
                                                         '&:hover': {
@@ -2037,23 +2040,6 @@ export default function Show({ exam, questions, questions_count, time_limit_minu
 
 
             <InAppBrowserGuard kind={inAppBrowser} />
-
-            {/* ลายน้ำระบุตัวตนทั่วหน้าจอข้อสอบ (ไม่บังการคลิก) */}
-            {show && watermarkBg && (
-                <Box
-                    aria-hidden
-                    sx={{
-                        position: 'fixed',
-                        inset: 0,
-                        zIndex: 1250,
-                        pointerEvents: 'none',
-                        backgroundImage: watermarkBg,
-                        backgroundRepeat: 'repeat',
-                        userSelect: 'none',
-                        '@media print': { display: 'none' },
-                    }}
-                />
-            )}
 
             {/* ม่านดำบดบังข้อสอบเมื่อหน้าสอบเสีย focus */}
             {show && curtain && (

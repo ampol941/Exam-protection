@@ -24,6 +24,11 @@ use Spatie\SimpleExcel\SimpleExcelWriter;
 
 class ExamController extends Controller
 {
+    /**
+     * คำตอบที่ตอบก่อนถูกพักแต่ยังส่งไม่ถึง server (autosave รอส่ง/เน็ตสะดุด) ยังรับได้ภายในช่วงนี้
+     */
+    private const PAUSE_GRACE_SECONDS = 60;
+
     private function safeBroadcast($event): void
     {
         try {
@@ -162,6 +167,20 @@ class ExamController extends Controller
             'deadline' => $deadline?->toIso8601String(),
             'server_now' => now()->format('Y-m-d\TH:i:s.vP'),
         ];
+    }
+
+    /**
+     * ถูกพักนานเกินช่วงผ่อนผันแล้วหรือยัง คำตอบที่ส่งมาหลังจากนี้ถือว่าทำระหว่างถูกพัก
+     */
+    private function answersLockedByPause(ExamParticipant $participant): bool
+    {
+        if ($participant->status !== 'paused') {
+            return false;
+        }
+
+        $pausedAt = $participant->cheats()->latest()->value('created_at');
+
+        return !$pausedAt || Carbon::parse($pausedAt)->addSeconds(self::PAUSE_GRACE_SECONDS)->isPast();
     }
 
     private function updateAnsweredCount($participant)
@@ -389,7 +408,8 @@ private function ensureExamOpen(ExamSession $exam)
         }, 'form.owner']);
 
         $questionsCount = $exam->form->questions_count;
-        if ($participant->status !== 'not_started') {
+        // ส่งคำถามให้เฉพาะคนที่กำลังสอบ คนที่ถูกพักหรือถูกแบนไม่ต้องได้รับ แม้จะมีหน้าจอบังอยู่
+        if ($participant->status === 'started') {
             $shuffler = app(ChoiceShuffler::class);
             $shuffleChoices = (bool) $exam->form->shuffle_choices;
 
@@ -491,6 +511,11 @@ private function ensureExamOpen(ExamSession $exam)
             return redirect()->route('exams.result', $exam);
         }
 
+        // ถูกพักเพราะสงสัยว่าโกง: กลับเข้าสอบได้เมื่อครูอนุญาตเท่านั้น (allowCheat)
+        if ($participant->status === 'paused') {
+            return redirect()->route('exams.show', $exam);
+        }
+
         // เริ่มนับเวลาครั้งแรกที่กดเริ่มสอบเท่านั้น (รีเฟรช/กดเริ่มซ้ำไม่รีเซ็ตเวลา)
         $participant->update([
             'status' => 'started',
@@ -541,7 +566,6 @@ private function ensureExamOpen(ExamSession $exam)
             'review'        => $reviewVisible ? $this->buildAnswerReview($participant, $exam) : null,
             // ย้อนดูข้อสอบได้ทันทีหลังส่ง ไม่มีเฉลย (ถ้าเห็นเฉลยแล้วไม่ต้องส่งซ้ำ)
             'examReview'    => !$reviewVisible && $form->allow_exam_review ? $this->buildExamReview($participant, $exam) : null,
-            'student'       => $participant->only(['name', 'number', 'room']),
         ]);
     }
 
@@ -706,6 +730,11 @@ private function ensureExamOpen(ExamSession $exam)
             return response()->json(['saved' => false, 'status' => 'finished']);
         }
 
+        // ถูกพักเกินช่วงผ่อนผัน: ไม่รับคำตอบ หน้าเว็บเก็บคำตอบไว้ในเครื่องและส่งใหม่หลังครูอนุญาต
+        if ($this->answersLockedByPause($participant)) {
+            return response()->json(['saved' => false, 'status' => 'paused'], 403);
+        }
+
         $validated = $request->validate([
             'answers' => ['required', 'array', 'max:500'],
         ]);
@@ -826,7 +855,7 @@ public function allowCheat(Request $request, ExamSession $exam, ExamParticipant 
 {
         $this->ensureExamOwnerOfParticipant($exam, $participant);
 
-    $resetAnswers = $request->boolean('reset_answers', true);
+    $resetAnswers = $request->boolean('reset_answers', false);
 
     if ($resetAnswers) {
         DB::transaction(function () use ($participant, $exam) {
@@ -931,7 +960,15 @@ public function allowCheat(Request $request, ExamSession $exam, ExamParticipant 
         $timer = $this->timer();
 
         // หลังหมดเวลาเกินช่วงผ่อนผัน: ไม่รับคำตอบที่ส่งมาเพิ่ม
-        $acceptAnswers = !$timer->isOverdue($participant, $exam, ExamTimeService::GRACE_SECONDS);
+        $isPaused = $participant->status === 'paused';
+
+        // ถูกพักอยู่: ส่งจบเองไม่ได้จนกว่าครูจะอนุญาตหรือหมดเวลา
+        if ($isPaused && !$timer->isOverdue($participant, $exam)) {
+            return redirect()->route('exams.show', $exam);
+        }
+
+        $acceptAnswers = !$timer->isOverdue($participant, $exam, ExamTimeService::GRACE_SECONDS)
+            && !$this->answersLockedByPause($participant);
         if ($acceptAnswers && !empty($validated['answers'])) {
             $this->syncAnswersFromPayload($participant, $validated['answers']);
         }

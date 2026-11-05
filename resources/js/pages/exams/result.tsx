@@ -51,7 +51,6 @@ type Props = {
     reviewPending: boolean;
     review: ReviewItem[] | null;
     examReview?: ExamReviewItem[] | null;
-    student?: { name: string; number: string; room: string };
 };
 
 const THAI_CHOICE_LABELS = ['ก', 'ข', 'ค', 'ง', 'จ', 'ฉ', 'ช', 'ซ', 'ฌ', 'ญ'];
@@ -64,13 +63,6 @@ const RESULT_META: Record<ReviewItem['result'], { label: string; color: 'success
     unanswered: { label: 'ไม่ได้ตอบ', color: 'default', icon: <RemoveCircleOutlineIcon /> },
 };
 
-/** ลายน้ำชื่อ-รหัสนักเรียน ซ้ำทั่วหน้าเฉลย (ถ้ามีภาพแคปหลุดออกไปจะรู้ว่ามาจากใคร) */
-function watermarkUrl(text: string) {
-    const safe = text.replace(/[<>&"']/g, '');
-    const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='320' height='180'><text x='0' y='120' transform='rotate(-25 0 120)' font-family='sans-serif' font-size='16' fill='rgba(100,116,139,0.16)'>${safe}</text></svg>`;
-    return `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}")`;
-}
-
 export default function Result({
     formTitle,
     scoreVisible,
@@ -82,7 +74,6 @@ export default function Result({
     reviewPending,
     review,
     examReview,
-    student,
 }: Props) {
     const [examReviewOpen, setExamReviewOpen] = useState(false);
     const percentage = useMemo(() => {
@@ -99,8 +90,6 @@ export default function Result({
         }, 20000);
         return () => clearInterval(id);
     }, [review]);
-
-    const watermarkText = student ? `${student.name} • ${student.number} • ${student.room}` : '';
 
     return (
         <Box
@@ -237,7 +226,6 @@ export default function Result({
                 <ExamReview
                     items={examReview}
                     choiceLabels={THAI_CHOICE_LABELS}
-                    watermark={watermarkText ? watermarkUrl(watermarkText) : undefined}
                 />
             )}
 
@@ -272,7 +260,6 @@ export default function Result({
                                         border: '1px solid',
                                         borderColor:
                                             item.result === 'correct' ? '#BBF7D0' : item.result === 'wrong' ? '#FECACA' : '#E8EBF0',
-                                        backgroundImage: watermarkText ? watermarkUrl(watermarkText) : 'none',
                                     }}
                                 >
                                     <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1} sx={{ mb: 1 }}>

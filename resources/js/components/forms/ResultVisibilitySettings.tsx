@@ -86,7 +86,6 @@ export default function ResultVisibilitySettings({ showScoreImmediately, allowAn
             {allowAnswerReview && (
                 <Alert severity="info" variant="outlined" sx={{ mt: 1.5, borderRadius: 2 }}>
                     กันการแคปเฉลยส่งต่อ: กดเผยแพร่ได้เมื่อไม่มีใครกำลังสอบอยู่ และหลังเผยแพร่ระบบจะไม่รับผู้เข้าสอบใหม่
-                    หน้าเฉลยมีลายน้ำชื่อ-รหัสนักเรียนกำกับ
                 </Alert>
             )}
         </Box>

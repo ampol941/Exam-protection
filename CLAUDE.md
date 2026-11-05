@@ -71,8 +71,15 @@ php artisan optimize:clear
   - `exit_fullscreen`: Fullscreen API exit on supported devices
 - Includes a 1.5s grace period during initial exam start and page refresh to avoid false positives.
 
+- **Theme**: the exam page has a light/system/dark toggle (`resources/js/components/exams/ExamTheme.tsx`), saved in `localStorage`. Use theme palette colors on this page, not hard-coded ones. Question images keep a white background in every theme, because transparent images often contain black text.
+
 ### D2. Per-Student Shuffling (Anti-Copy)
 - Controlled per form by `forms.shuffle_questions` and `forms.shuffle_choices` (both default `true`). Teachers toggle them in `resources/js/components/forms/ShuffleSettings.tsx`, which is shown on the create and edit pages. With `shuffle_questions` off, questions follow `questions.order`.
+- **Paused students** can only return through `allowCheat`; `startExam` leaves them paused.
+  - `showExam` sends questions only to `started` students.
+  - `submit` and `force-submit` are refused until the deadline passes.
+  - `autosave` accepts answers for 60s after the latest cheat report (`PAUSE_GRACE_SECONDS`), for answers already queued. After that it returns 403 `status: paused`, and the client keeps them in its queue to resend once allowed.
+- **Allowing a paused student** (`allowCheat`) keeps their answers. `reset_answers` erases them permanently, so it defaults to off on the server and in the monitor dialog.
 - **Question order**: assigned once per participant by `ExamController::assignQuestions()` (used by `startExam` and `allowCheat`) and stored in `exam_participant_questions.order`. Both callers lock the participant row, and a unique index on `participant_id, question_id` stops double-pressed Start from creating a second set.
 - **Choice order**: `App\Services\ChoiceShuffler` reorders choices in `showExam`, seeded by `participant_id|question_id`. Each student gets a different order that stays the same on refresh, and nothing is stored in the DB. Grading uses choice IDs, so the display order never affects scores.
   - "All/none of the above" style choices (`ถูกทุกข้อ`, `ไม่มีข้อใดถูก`, `All of the above`, ...) stay pinned last.
@@ -126,13 +133,13 @@ php artisan optimize:clear
   - The answer key never appears in props before release.
 - **Looking back at the exam** (`forms.allow_exam_review`, default `true`):
   - A finished student can open their questions and own answers right away, without waiting for release (`buildExamReview()`, `resources/js/components/exams/ExamReview.tsx`).
-  - It is read-only and shows one question at a time with a watermark.
+  - It is read-only and shows one question at a time.
   - These props must never include `is_correct`, the answer key, per-question points, or feedback, because other students may still be sitting the exam. A finisher can still pass the questions on to them, which the setting's caption warns teachers about.
   - Once the full review is visible, it replaces this view.
 - **`result.tsx`**:
   - Polls every 20s while waiting for release.
   - The review shows choices in the student's own shuffled order with ก. ข. ค. ง. labels.
-  - The review has a name/number/room watermark, no text selection or context menu, and is hidden when printing.
+  - The review has no text selection or context menu, and is hidden when printing.
 
 ### D6. Manual Grading (Essay / `question_type = answer`)
 - **Single source of truth**: `App\Services\GradingService`. It is used for submit scoring (`ExamController::calculateScore`), the result review, the grading page, and all Excel exports.
