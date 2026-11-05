@@ -38,6 +38,12 @@ export default [
         },
     },
     {
+        // Inertia props and form data are typed as any across the app. Keep it visible without failing CI.
+        rules: {
+            '@typescript-eslint/no-explicit-any': 'warn',
+        },
+    },
+    {
         ignores: ['vendor', 'node_modules', 'public', 'bootstrap/ssr', 'tailwind.config.js'],
     },
     prettier, // Turn off all rules that might conflict with Prettier

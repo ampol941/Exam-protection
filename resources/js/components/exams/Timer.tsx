@@ -46,7 +46,6 @@ export default function ExamTimer({
 }) {
     const theme = useTheme();
     const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
-    const isTablet = useMediaQuery(theme.breakpoints.between("sm", "md"));
 
     const progress = totalQuestions ? Math.round((answeredQuestions || 0) / totalQuestions * 100) : null;
 
@@ -209,7 +208,6 @@ export default function ExamTimer({
 function TimeUnit({
     value,
     isMobile,
-    danger,
     isCritical,
     isSeconds = false,
 }: {

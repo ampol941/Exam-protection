@@ -20,7 +20,6 @@ import {
     TableChart,
     ViewList,
     PendingActions,
-    GridOn,
     Download,
 } from '@mui/icons-material';
 

@@ -4,14 +4,22 @@ export function useQuestionForm() {
     const form = useForm({
         title: "",
         description: "",
-        questions: [],
+        shuffle_questions: true,
+        shuffle_choices: true,
+        time_limit_minutes: 60 as number | "",
+        show_score_immediately: true,
+        allow_answer_review: false,
+        allow_exam_review: true,
+        questions: [] as any[],
     });
 
-    const addQuestion = (type) => {
-        const baseQuestion = {
+    const addQuestion = (type: "choice" | "answer") => {
+        const baseQuestion: any = {
             type,
+            question_type: type,
             text: "",
             description: "",
+            image_url: null,
             required: true,
             point: 1,
             order: form.data.questions.length + 1,
@@ -29,53 +37,61 @@ export function useQuestionForm() {
         form.setData("questions", [...form.data.questions, baseQuestion]);
     };
 
-    const updateQuestion = (index, key, value) => {
+    const updateQuestion = (index: number, key: string, value: any) => {
         const q = [...form.data.questions];
         q[index] = { ...q[index], [key]: value };
         form.setData("questions", q);
     };
 
-    const deleteQuestion = (index) => {
+    const deleteQuestion = (index: number) => {
         const q = form.data.questions
             .filter((_, i) => i !== index)
-            .map((q, i) => ({ ...q, order: i + 1 }));
+            .map((item, i) => ({ ...item, order: i + 1 }));
         form.setData("questions", q);
     };
 
-    const addChoice = (qi) => {
+    const addChoice = (qi: number) => {
         const q = [...form.data.questions];
-        if (q[qi].type !== "choice") return;
-        if (q[qi].choices.length >= 6) return;
-        q[qi].choices.push({ text: "", is_correct: false });
-        form.setData("questions", q);
-    };
-    const updateChoice = (qi, ci, text) => {
-        const q = [...form.data.questions];
-        if (q[qi].type !== "choice") return;
-        q[qi].choices[ci].text = text;
+        const qType = q[qi].type ?? q[qi].question_type;
+        if (qType !== "choice") return;
+        if (q[qi].choices.length >= 10) return;
+        q[qi].choices = [...q[qi].choices, { text: "", is_correct: false }];
         form.setData("questions", q);
     };
 
-    const deleteChoice = (qi, ci) => {
+    const updateChoice = (qi: number, ci: number, text: string) => {
         const q = [...form.data.questions];
-        if (q[qi].type !== "choice") return;
-        q[qi].choices.splice(ci, 1);
+        const qType = q[qi].type ?? q[qi].question_type;
+        if (qType !== "choice") return;
+        q[qi].choices = q[qi].choices.map((c: any, idx: number) =>
+            idx === ci ? { ...c, text } : c
+        );
         form.setData("questions", q);
     };
 
-    const setCorrectChoice = (qi, ci) => {
+    const deleteChoice = (qi: number, ci: number) => {
         const q = [...form.data.questions];
-        if (q[qi].type !== "choice") return;
-        q[qi].choices = q[qi].choices.map((c, i) => ({
+        const qType = q[qi].type ?? q[qi].question_type;
+        if (qType !== "choice") return;
+        q[qi].choices = q[qi].choices.filter((_: any, idx: number) => idx !== ci);
+        form.setData("questions", q);
+    };
+
+    const setCorrectChoice = (qi: number, ci: number) => {
+        const q = [...form.data.questions];
+        const qType = q[qi].type ?? q[qi].question_type;
+        if (qType !== "choice") return;
+        q[qi].choices = q[qi].choices.map((c: any, i: number) => ({
             ...c,
             is_correct: i === ci,
         }));
         form.setData("questions", q);
     };
 
-    const updateCorrectAnswer = (qi, value) => {
+    const updateCorrectAnswer = (qi: number, value: string) => {
         const q = [...form.data.questions];
-        if (q[qi].type !== "answer") return;
+        const qType = q[qi].type ?? q[qi].question_type;
+        if (qType !== "answer") return;
         q[qi].question_answer = value;
         form.setData("questions", q);
     };
@@ -85,13 +101,10 @@ export function useQuestionForm() {
         addQuestion,
         updateQuestion,
         deleteQuestion,
-        // Choice
         addChoice,
         updateChoice,
         deleteChoice,
         setCorrectChoice,
-        // Answer
         updateCorrectAnswer,
-
     };
 }

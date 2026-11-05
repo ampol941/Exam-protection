@@ -1,5 +1,6 @@
-import { useEffect, useState, useMemo, forwardRef } from "react";
+import { useEffect, useRef, useState, useMemo, forwardRef } from "react";
 import {
+    Alert,
     Box,
     Typography,
     Chip,
@@ -7,7 +8,6 @@ import {
     LinearProgress,
     Stack,
     Card,
-    CardContent,
     Divider,
     Paper,
     DialogContent,
@@ -24,17 +24,15 @@ import {
     useTheme,
     alpha,
     Slide,
-    Fade,
     Collapse,
     Tooltip,
-    Badge,
     Skeleton,
-    SwipeableDrawer,
     Avatar,
     ListItemIcon,
     CircularProgress,
     FormControlLabel,
     Checkbox,
+    MenuItem,
 } from '@mui/material';
 
 import { DataGrid } from "@mui/x-data-grid";
@@ -48,31 +46,37 @@ import {
     Report,
     Monitor as MonitorIcon,
     Delete as DeleteIcon,
-    Remove,
-    RemoveCircle,
     Search as SearchIcon,
     Download,
     Close as CloseIcon,
     Warning as WarningIcon,
     ExpandMore as ExpandMoreIcon,
-    ExpandLess as ExpandLessIcon,
     Person as PersonIcon,
-    MoreVert as MoreVertIcon,
     Block as BlockIcon,
     CheckCircleOutline as AllowIcon,
     History as HistoryIcon,
-    FilterList as FilterIcon,
     Refresh as RefreshIcon,
 } from '@mui/icons-material';
 
 import Echo from "@/lib/echo";
 import { Link, router } from "@inertiajs/react";
 import AuthLayout from '@/layouts/AuthLayout';
-import { ExamStatsCard } from '@/components/exams/ExamStatsCard';
 import { allowCheat } from '@/actions/App/Http/Controllers/ExamController';
 import { banCheat } from '@/actions/App/Http/Controllers/ExamController';
 import { kick } from "@/actions/App/Http/Controllers/ExamController";
 import ExportDialog from '@/components/exams/ExportDialog';
+import RemainingTime from '@/components/exams/RemainingTime';
+import ExtendTimeDialog from '@/components/exams/ExtendTimeDialog';
+import { extendExamTime, extendParticipantTime, releaseResults, hideResults, updateTimeLimit } from '@/actions/App/Http/Controllers/ExamController';
+import TimeLimitDialog from '@/components/exams/TimeLimitDialog';
+import TimerOutlinedIcon from '@mui/icons-material/TimerOutlined';
+import PublishIcon from '@mui/icons-material/Publish';
+import RateReviewIcon from '@mui/icons-material/RateReview';
+import { index as gradingIndex } from '@/actions/App/Http/Controllers/GradingController';
+import { index as similarityIndex } from '@/actions/App/Http/Controllers/SimilarityController';
+import ScreenSearchDesktopIcon from '@mui/icons-material/ScreenSearchDesktop';
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
+import AlarmAddIcon from '@mui/icons-material/AlarmAdd';
 
 const SlideTransition = forwardRef(function Transition(props, ref) {
     return <Slide direction="up" ref={ref} {...props} />;
@@ -255,6 +259,25 @@ function ParticipantCard({ row, exam, onAction, onViewCheat }) {
 
                     {/* Action Buttons */}
                     <Stack spacing={1}>
+                        {(row.status === "started" || row.status === "paused") && (
+                            <Stack direction="row" spacing={1} alignItems="center">
+                                <RemainingTime
+                                    deadline={row.deadline}
+                                    status={row.status}
+                                    extraMinutes={row.extra_minutes_effective}
+                                />
+                                <Button
+                                    fullWidth
+                                    variant="outlined"
+                                    startIcon={<AlarmAddIcon />}
+                                    onClick={() => onAction("extend", row)}
+                                    disabled={(row.extension_remaining ?? 0) < 1}
+                                    sx={{ borderRadius: 2 }}
+                                >
+                                    เพิ่มเวลา
+                                </Button>
+                            </Stack>
+                        )}
                         <Button
                             fullWidth
                             variant="contained"
@@ -310,7 +333,19 @@ function ParticipantCard({ row, exam, onAction, onViewCheat }) {
     );
 }
 
-export default function Monitor({ exam, participants, filters }) {
+const SORT_OPTIONS = [
+    { value: 'number:asc', label: 'รหัสนักเรียน น้อย → มาก' },
+    { value: 'number:desc', label: 'รหัสนักเรียน มาก → น้อย' },
+    { value: 'name:asc', label: 'ชื่อ ก → ฮ' },
+    { value: 'name:desc', label: 'ชื่อ ฮ → ก' },
+    { value: 'room:asc', label: 'ห้อง น้อย → มาก' },
+    { value: 'room:desc', label: 'ห้อง มาก → น้อย' },
+    { value: 'score:desc', label: 'คะแนน มาก → น้อย' },
+    { value: 'score:asc', label: 'คะแนน น้อย → มาก' },
+    { value: 'cheat_count:desc', label: 'จำนวนครั้งที่โกง มาก → น้อย' },
+];
+
+export default function Monitor({ exam, participants, filters, timeSettings, resultSettings }: any) {
     const theme = useTheme();
     const isMobile = useMediaQuery(theme.breakpoints.down('md'));
     const isSmall = useMediaQuery(theme.breakpoints.down('sm'));
@@ -324,39 +359,155 @@ export default function Monitor({ exam, participants, filters }) {
     const [exportDialogOpen, setExportDialogOpen] = useState(false);
     const [loading, setLoading] = useState(false);
     const [actionLoading, setActionLoading] = useState(false);
+
+    // ===== เพิ่มเวลาสอบ =====
+    const clockOffset = useMemo(
+        () => (timeSettings?.server_now ? Date.parse(timeSettings.server_now) - Date.now() : 0),
+        [timeSettings?.server_now]
+    );
+    const [extendTarget, setExtendTarget] = useState<any>(null); // { all: true } | participant row
+    const [extendLoading, setExtendLoading] = useState(false);
+    const [extendError, setExtendError] = useState<string | null>(null);
+
+    function openExtend(target: any) {
+        setExtendError(null);
+        setExtendTarget(target);
+    }
+
+    function submitExtend(minutes: number) {
+        if (!extendTarget) return;
+        const url = extendTarget.all
+            ? extendExamTime(exam.id).url
+            : extendParticipantTime([exam.id, extendTarget.id]).url;
+
+        setExtendLoading(true);
+        router.post(url, { minutes }, {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: (page: any) => {
+                if (page?.props?.participants) {
+                    setRows(page.props.participants);
+                }
+                setExtendTarget(null);
+            },
+            onError: (errors: any) => setExtendError(errors?.minutes || 'เพิ่มเวลาไม่สำเร็จ'),
+            onFinish: () => setExtendLoading(false),
+        });
+    }
+
+    const [timeLimitOpen, setTimeLimitOpen] = useState(false);
+    const [timeLimitLoading, setTimeLimitLoading] = useState(false);
+    const [timeLimitError, setTimeLimitError] = useState<string | null>(null);
+
+    function openTimeLimit() {
+        setTimeLimitError(null);
+        setTimeLimitOpen(true);
+    }
+
+    function submitTimeLimit(minutes: number) {
+        setTimeLimitLoading(true);
+        setTimeLimitError(null);
+        router.post(updateTimeLimit(exam.id).url, { minutes }, {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => setTimeLimitOpen(false),
+            onError: (errors: any) => setTimeLimitError(errors?.minutes || 'ตั้งเวลาสอบไม่สำเร็จ'),
+            onFinish: () => setTimeLimitLoading(false),
+        });
+    }
+
+    // ===== เผยแพร่ผลสอบ / เฉลย =====
+    const resultsReleased = !!resultSettings?.released_at;
+    const [releaseOpen, setReleaseOpen] = useState(false);
+    const [releaseLoading, setReleaseLoading] = useState(false);
+    const [releaseError, setReleaseError] = useState<string | null>(null);
+    const [showAnswers, setShowAnswers] = useState(true);
+
+    // เปิดหน้าต่างเผยแพร่: ติ๊กแสดงเฉลยไว้ก่อนทุกครั้ง อาจารย์เอาออกเองได้
+    useEffect(() => {
+        if (releaseOpen) setShowAnswers(true);
+    }, [releaseOpen]);
+
+    function submitRelease() {
+        setReleaseLoading(true);
+        setReleaseError(null);
+        router.post(
+            resultsReleased ? hideResults(exam.id).url : releaseResults(exam.id).url,
+            resultsReleased ? {} : { show_answers: showAnswers },
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: (page: any) => {
+                    const err = page?.props?.errors?.release;
+                    if (err) {
+                        setReleaseError(err);
+                        return;
+                    }
+                    setReleaseOpen(false);
+                },
+                onError: (errors: any) => setReleaseError(errors?.release || 'ดำเนินการไม่สำเร็จ'),
+                onFinish: () => setReleaseLoading(false),
+            }
+        );
+    }
+
+    function handleCardAction(type: string, row: any) {
+        if (type === "extend") {
+            openExtend(row);
+            return;
+        }
+        openConfirm(type, row);
+    }
     const [confirmAction, setConfirmAction] = useState<null | {
         type: "kick" | "allow" | "block";
         student: any;
     }>(null);
-    const [resetAnswers, setResetAnswers] = useState(true);
+    const [resetAnswers, setResetAnswers] = useState(false);
 
     const [paginationModel, setPaginationModel] = useState({
         page: (participants?.current_page || 1) - 1,
         pageSize: participants?.per_page || 10,
     });
 
+    const [sort, setSort] = useState({
+        field: filters?.sort || 'number',
+        direction: filters?.direction || 'asc',
+    });
+    // กันไม่ให้ polling 3 วินาทียกเลิกคำขอที่ครูเพิ่งกด (Inertia ยกเลิก visit เก่าเมื่อมี visit ใหม่)
+    const visitingRef = useRef(false);
+
+    function visitMonitor(params: { page: number; pageSize: number; sort: { field: string; direction: string } }) {
+        setLoading(true);
+        visitingRef.current = true;
+        router.get(
+            `/exams/${exam.id}/monitor`,
+            {
+                page: params.page + 1,
+                perPage: params.pageSize,
+                search: searchTerm,
+                sort: params.sort.field,
+                direction: params.sort.direction,
+            },
+            {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+                onSuccess: (page: any) => {
+                    setRows(page.props.participants);
+                    setPaginationModel({ page: params.page, pageSize: params.pageSize });
+                },
+                onFinish: () => {
+                    visitingRef.current = false;
+                    setLoading(false);
+                },
+            }
+        );
+    }
+
     useEffect(() => {
         setLoading(true);
         const timer = setTimeout(() => {
-            router.get(
-                `/exams/${exam.id}/monitor`,
-                {
-                    page: 1,
-                    perPage: paginationModel.pageSize,
-                    search: searchTerm,
-                },
-                {
-                    preserveState: true,
-                    preserveScroll: true,
-                    replace: true,
-                    onSuccess: (page) => {
-                        setRows(page.props.participants);
-                        setPaginationModel(prev => ({ ...prev, page: 0 }));
-                        setLoading(false);
-                    },
-                    onError: () => setLoading(false),
-                }
-            );
+            visitMonitor({ page: 0, pageSize: paginationModel.pageSize, sort });
         }, 500);
 
         return () => clearTimeout(timer);
@@ -364,26 +515,17 @@ export default function Monitor({ exam, participants, filters }) {
 
     const handlePaginationChange = (newModel) => {
         setPaginationModel(newModel);
-        setLoading(true);
-        router.get(
-            `/exams/${exam.id}/monitor`,
-            {
-                page: newModel.page + 1,
-                perPage: newModel.pageSize,
-                search: searchTerm,
-            },
-            {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-                onSuccess: (page) => {
-                    setRows(page.props.participants);
-                    setLoading(false);
-                },
-                onError: () => setLoading(false),
-            }
-        );
+        visitMonitor({ page: newModel.page, pageSize: newModel.pageSize, sort });
     };
+
+    // เปลี่ยนการเรียงแล้วกลับไปหน้าแรก
+    const handleSortChange = (field: string, direction: string) => {
+        const next = { field, direction };
+        setSort(next);
+        visitMonitor({ page: 0, pageSize: paginationModel.pageSize, sort: next });
+    };
+
+    const sortValue = `${sort.field}:${sort.direction}`;
 
     function openCheatHistory(row) {
         router.get(
@@ -403,24 +545,66 @@ export default function Monitor({ exam, participants, filters }) {
     }
 
     useEffect(() => {
-        Echo.private(`exam.${exam.id}`)
-            .listen(".ParticipantUpdated", (e) => {
-                const p = e.participant;
-                setRows(prev => {
-                    const exists = prev.data.find(s => s.id === p.id);
-                    return {
-                        ...prev,
-                        data: exists
-                            ? prev.data.map(s => s.id === p.id ? { ...s, ...p } : s)
-                            : [p, ...prev.data],
-                    };
+        // 1. WebSocket Real-time listener
+        try {
+            Echo.private(`exam.${exam.id}`)
+                .listen(".ParticipantUpdated", (e: any) => {
+                    const p = e.participant;
+                    setRows((prev: any) => {
+                        const exists = prev.data.find((s: any) => s.id === p.id);
+                        return {
+                            ...prev,
+                            data: exists
+                                ? prev.data.map((s: any) => (s.id === p.id ? { ...s, ...p } : s))
+                                : [p, ...prev.data],
+                        };
+                    });
+                })
+                .listen(".ParticipantCheated", (e: any) => {
+                    const p = e.participant;
+                    setRows((prev: any) => {
+                        const exists = prev.data.find((s: any) => s.id === p.id);
+                        return {
+                            ...prev,
+                            data: exists
+                                ? prev.data.map((s: any) => (s.id === p.id ? { ...s, ...p, status: "paused" } : s))
+                                : [p, ...prev.data],
+                        };
+                    });
                 });
-            })
-            .listen("ParticipantCheated", (e) => {
+        } catch (err) {
+            console.error("Echo connection error:", err);
+        }
+
+        // 2. Smart Polling Fallback ทุก 3 วินาที เพื่อให้หน้าจอคุมสอบอัปเดตตลอดเวลา 100% แม้ WebSocket หลุดหรือไม่ทำงาน
+        const pollInterval = setInterval(() => {
+            if (visitingRef.current) return;
+
+            router.reload({
+                only: ["participants", "resultSettings"],
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: (page: any) => {
+                    if (page?.props?.participants) {
+                        setRows(page.props.participants);
+                    }
+                },
             });
-    }, []);
+        }, 3000);
+
+        return () => {
+            clearInterval(pollInterval);
+            try {
+                Echo.leave(`exam.${exam.id}`);
+            } catch {
+                // WebSocket ไม่ได้เชื่อมต่อ: ไม่มีอะไรต้องปิด
+            }
+        };
+    }, [exam.id]);
 
     function openConfirm(type, student) {
+        // ต้องติ๊กใหม่ทุกครั้ง กันการลบคำตอบของนักเรียนโดยไม่ตั้งใจ
+        setResetAnswers(false);
         setConfirmAction({ type, student });
         setConfirmOpen(true);
     }
@@ -490,7 +674,6 @@ export default function Monitor({ exam, participants, filters }) {
             align: "center",
             headerAlign: "center",
             filterable: false,
-            sortable: false,
         },
         {
             field: "name",
@@ -498,7 +681,6 @@ export default function Monitor({ exam, participants, filters }) {
             flex: 1,
             minWidth: 180,
             filterable: false,
-            sortable: false,
         },
         {
             field: "room",
@@ -507,7 +689,6 @@ export default function Monitor({ exam, participants, filters }) {
             align: "center",
             headerAlign: "center",
             filterable: false,
-            sortable: false,
         },
         {
             field: "status",
@@ -522,6 +703,21 @@ export default function Monitor({ exam, participants, filters }) {
                     label={statusLabel(row.status)}
                     color={statusColor(row.status)}
                     sx={{ fontWeight: 600 }}
+                />
+            ),
+        },
+        {
+            field: "deadline",
+            headerName: "เวลาที่เหลือ",
+            width: 150,
+            filterable: false,
+            sortable: false,
+            renderCell: ({ row }) => (
+                <RemainingTime
+                    deadline={row.deadline}
+                    status={row.status}
+                    extraMinutes={row.extra_minutes_effective}
+                    clockOffset={clockOffset}
                 />
             ),
         },
@@ -637,6 +833,26 @@ export default function Monitor({ exam, participants, filters }) {
             filterable: false,
             renderCell: ({ row }) => (
                 <Stack direction="row" spacing={0.5}>
+                    {(row.status === "started" || row.status === "paused") && (
+                        <Tooltip title={(row.extension_remaining ?? 0) < 1 ? "เพิ่มเวลาครบแล้ว" : "เพิ่มเวลา"}>
+                            <span>
+                                <IconButton
+                                    size="small"
+                                    color="primary"
+                                    disabled={(row.extension_remaining ?? 0) < 1}
+                                    onClick={() => openExtend(row)}
+                                    sx={{
+                                        bgcolor: alpha(theme.palette.primary.main, 0.1),
+                                        '&:hover': {
+                                            bgcolor: alpha(theme.palette.primary.main, 0.2),
+                                        },
+                                    }}
+                                >
+                                    <AlarmAddIcon fontSize="small" />
+                                </IconButton>
+                            </span>
+                        </Tooltip>
+                    )}
                     <Tooltip title="ปลดออก">
                         <IconButton
                             size="small"
@@ -690,7 +906,7 @@ export default function Monitor({ exam, participants, filters }) {
                 </Stack>
             ),
         },
-    ], [theme]);
+    ], [theme, clockOffset]);
 
     return (
         <AuthLayout mode={1}>
@@ -705,18 +921,20 @@ export default function Monitor({ exam, participants, filters }) {
                     border: `1px solid ${alpha(theme.palette.primary.main, 0.12)}`,
                 }}
             >
+                {/* แถวบน: ชื่อหน้า + สถานะ */}
                 <Stack
-                    direction={{ xs: "column", sm: "row" }}
-                    spacing={2}
-                    alignItems={{ xs: "stretch", sm: "center" }}
+                    direction={{ xs: "column", md: "row" }}
+                    spacing={{ xs: 1.5, md: 2 }}
+                    alignItems={{ xs: "flex-start", md: "center" }}
                 >
-                    <Stack direction="row" spacing={2} alignItems="center" sx={{ flex: 1 }}>
+                    <Stack direction="row" spacing={2} alignItems="center" sx={{ flex: 1, minWidth: 0, width: '100%' }}>
                         <Avatar
                             sx={{
                                 width: { xs: 48, md: 56 },
                                 height: { xs: 48, md: 56 },
                                 bgcolor: alpha(theme.palette.primary.main, 0.15),
                                 color: 'primary.main',
+                                flexShrink: 0,
                             }}
                         >
                             <MonitorIcon sx={{ fontSize: { xs: 24, md: 28 } }} />
@@ -731,33 +949,250 @@ export default function Monitor({ exam, participants, filters }) {
                             >
                                 หน้าคุมสอบ
                             </Typography>
-                            <Typography
-                                variant="body2"
-                                color="text.secondary"
-                                noWrap
-                                sx={{ maxWidth: { xs: 200, sm: 400 } }}
-                            >
+                            <Typography variant="body2" color="text.secondary" noWrap>
                                 {exam.form.title} ({exam.title})
                             </Typography>
                         </Box>
                     </Stack>
 
+                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ flexShrink: 0 }}>
+                        <Chip
+                            size="small"
+                            color="success"
+                            variant="outlined"
+                            icon={<Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "success.main", ml: 1, animation: "pulse 1.5s infinite" }} />}
+                            label="อัปเดตสดอัตโนมัติ"
+                            sx={{ fontWeight: 600, bgcolor: "rgba(46, 125, 50, 0.06)" }}
+                        />
+                        <Chip
+                            size="small"
+                            color="warning"
+                            variant="outlined"
+                            icon={<AlarmAddIcon sx={{ fontSize: 16 }} />}
+                            label={`เวลาสอบ ${timeSettings?.time_limit_minutes ?? 60} นาที${timeSettings?.extra_minutes ? ` (+${timeSettings.extra_minutes} ทั้งห้อง)` : ''}`}
+                            onClick={openTimeLimit}
+                            sx={{ fontWeight: 600 }}
+                        />
+                        <Tooltip title="รีเฟรชข้อมูลทันที">
+                            <IconButton
+                                size="small"
+                                onClick={() => {
+                                    router.reload({
+                                        only: ["participants", "resultSettings"],
+                                        preserveScroll: true,
+                                        preserveState: true,
+                                        onSuccess: (page: any) => {
+                                            if (page?.props?.participants) {
+                                                setRows(page.props.participants);
+                                            }
+                                        },
+                                    });
+                                }}
+                                sx={{ border: `1px solid ${theme.palette.divider}`, bgcolor: 'background.paper' }}
+                            >
+                                <RefreshIcon fontSize="small" />
+                            </IconButton>
+                        </Tooltip>
+                    </Stack>
+                </Stack>
+
+                <Divider sx={{ my: { xs: 2, md: 2.5 }, borderColor: alpha(theme.palette.primary.main, 0.12) }} />
+
+                {/* แถวล่าง: แถบเครื่องมือ (มือถือ = ตาราง 2 คอลัมน์, จอใหญ่ = เครื่องมือซ้าย / ปุ่มหลักขวา) */}
+                <Box
+                    sx={{
+                        display: { xs: 'grid', md: 'flex' },
+                        gridTemplateColumns: { xs: '1fr 1fr' },
+                        flexWrap: { md: 'wrap' },
+                        alignItems: 'center',
+                        gap: 1.25,
+                        '& .MuiButton-root': {
+                            borderRadius: 2,
+                            whiteSpace: 'nowrap',
+                            minHeight: 40,
+                            px: 2,
+                            boxShadow: 'none',
+                            justifyContent: { xs: 'flex-start', md: 'center' },
+                        },
+                    }}
+                >
+                    <Button
+                        component={Link}
+                        href={similarityIndex(exam.id).url}
+                        variant="outlined"
+                        color="error"
+                        startIcon={<ScreenSearchDesktopIcon />}
+                    >
+                        วิเคราะห์การลอก
+                    </Button>
+
+                    {resultSettings?.has_answer_questions && (
+                        <Button
+                            component={Link}
+                            href={gradingIndex(exam.id).url}
+                            variant="outlined"
+                            startIcon={<RateReviewIcon />}
+                            endIcon={
+                                (resultSettings?.pending_grading_count ?? 0) > 0 ? (
+                                    <Chip
+                                        size="small"
+                                        color="warning"
+                                        label={resultSettings.pending_grading_count}
+                                        sx={{ height: 20, fontWeight: 700, '& .MuiChip-label': { px: 0.75 } }}
+                                    />
+                                ) : undefined
+                            }
+                        >
+                            ตรวจข้อเขียน
+                        </Button>
+                    )}
+
+                    <Button
+                        variant="outlined"
+                        startIcon={<TimerOutlinedIcon />}
+                        onClick={openTimeLimit}
+                    >
+                        ตั้งเวลาสอบ
+                    </Button>
+
+                    <Button
+                        variant="outlined"
+                        startIcon={<AlarmAddIcon />}
+                        onClick={() => openExtend({ all: true })}
+                        disabled={(timeSettings?.extension_remaining ?? 0) < 1}
+                    >
+                        เพิ่มเวลาทั้งห้อง
+                    </Button>
+
+                    {/* ดันปุ่มหลักไปชิดขวาบนจอใหญ่ */}
+                    <Box sx={{ display: { xs: 'none', md: 'block' }, flex: 1 }} />
+
+                    <Tooltip
+                        title={
+                            resultsReleased
+                                ? 'นักเรียนเห็นผลสอบแล้ว และระบบปิดรับผู้เข้าสอบใหม่'
+                                : 'ให้นักเรียนเห็นคะแนน/เฉลยตามที่ตั้งค่าไว้ และปิดรับผู้เข้าสอบใหม่'
+                        }
+                    >
+                        <Button
+                            variant={resultsReleased ? "outlined" : "contained"}
+                            color={resultsReleased ? "inherit" : "success"}
+                            startIcon={resultsReleased ? <VisibilityOffIcon /> : <PublishIcon />}
+                            onClick={() => {
+                                setReleaseError(null);
+                                setReleaseOpen(true);
+                            }}
+                        >
+                            {resultsReleased ? 'ยกเลิกเผยแพร่' : 'เผยแพร่ผลสอบ'}
+                        </Button>
+                    </Tooltip>
+
                     <Button
                         variant="contained"
                         startIcon={<Download />}
                         onClick={() => setExportDialogOpen(true)}
-                        fullWidth={isSmall}
-                        sx={{
-                            borderRadius: 2,
-                            px: 3,
-                            py: { xs: 1.25, md: 1 },
-                            boxShadow: `0 4px 14px ${alpha(theme.palette.primary.main, 0.35)}`,
-                        }}
+                        sx={{ gridColumn: { xs: '1 / -1' } }}
                     >
                         ส่งออกข้อมูล
                     </Button>
-                </Stack>
+                </Box>
             </Card>
+
+            <Dialog open={releaseOpen} onClose={() => !releaseLoading && setReleaseOpen(false)} fullWidth maxWidth="xs">
+                <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    {resultsReleased ? <VisibilityOffIcon color="action" /> : <PublishIcon color="success" />}
+                    {resultsReleased ? 'ยกเลิกการเผยแพร่ผลสอบ' : 'เผยแพร่ผลสอบ'}
+                </DialogTitle>
+                <DialogContent dividers>
+                    {resultsReleased ? (
+                        <Typography variant="body2">
+                            นักเรียนจะไม่เห็นเฉลย (และคะแนน ถ้าตั้งไว้ว่าไม่แสดงทันที) อีกต่อไป และระบบจะเปิดรับผู้เข้าสอบอีกครั้ง
+                            <br />
+                            <b>หมายเหตุ:</b> นักเรียนที่เห็นเฉลยไปแล้วอาจบันทึกไว้ก่อนหน้านี้
+                        </Typography>
+                    ) : (
+                        <Stack spacing={1.5}>
+                            <Typography variant="body2">หลังเผยแพร่ นักเรียนที่ส่งข้อสอบแล้วจะเห็น:</Typography>
+                            <Box component="ul" sx={{ m: 0, pl: 3 }}>
+                                <li>
+                                    <Typography variant="body2">
+                                        คะแนน {resultSettings?.show_score_immediately ? '(แสดงอยู่แล้วตั้งแต่ส่ง)' : ''}
+                                    </Typography>
+                                </li>
+                            </Box>
+                            <FormControlLabel
+                                control={
+                                    <Checkbox
+                                        checked={showAnswers}
+                                        onChange={(e) => setShowAnswers(e.target.checked)}
+                                    />
+                                }
+                                label={
+                                    <Typography variant="body2" fontWeight={600}>
+                                        แสดงเฉลยและข้อที่ตอบผิดให้นักเรียนด้วย
+                                    </Typography>
+                                }
+                            />
+                            <Alert severity="warning" variant="outlined">
+                                ระบบจะ <b>ปิดรับผู้เข้าสอบใหม่</b> และผู้ที่ยังไม่ได้เริ่มสอบจะเริ่มไม่ได้
+                            </Alert>
+                            {(resultSettings?.pending_grading_count ?? 0) > 0 && (
+                                <Alert severity="info" variant="outlined">
+                                    ยังมีคำตอบข้อเขียนที่รอตรวจ {resultSettings.pending_grading_count} คำตอบ (ตอนนี้นับเป็น 0 คะแนน)
+                                    แนะนำให้ตรวจให้ครบก่อนเผยแพร่
+                                </Alert>
+                            )}
+                            {(resultSettings?.in_progress_count ?? 0) > 0 && (
+                                <Alert severity="error" variant="outlined">
+                                    ยังมีผู้เข้าสอบที่กำลังทำข้อสอบอยู่ {resultSettings.in_progress_count} คน ต้องรอให้ส่งครบก่อนจึงจะเผยแพร่ได้
+                                </Alert>
+                            )}
+                        </Stack>
+                    )}
+                    {releaseError && (
+                        <Alert severity="error" sx={{ mt: 1.5 }}>
+                            {releaseError}
+                        </Alert>
+                    )}
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setReleaseOpen(false)} disabled={releaseLoading}>
+                        ยกเลิก
+                    </Button>
+                    <Button
+                        variant="contained"
+                        color={resultsReleased ? 'inherit' : 'success'}
+                        onClick={submitRelease}
+                        disabled={releaseLoading || (!resultsReleased && (resultSettings?.in_progress_count ?? 0) > 0)}
+                        startIcon={releaseLoading ? <CircularProgress size={16} color="inherit" /> : undefined}
+                    >
+                        {resultsReleased ? 'ยกเลิกเผยแพร่' : 'ยืนยันเผยแพร่'}
+                    </Button>
+                </DialogActions>
+            </Dialog>
+
+            <ExtendTimeDialog
+                open={!!extendTarget}
+                targetLabel={extendTarget?.all ? 'ผู้เข้าสอบทุกคนในรอบนี้' : (extendTarget?.name ?? '')}
+                remaining={extendTarget?.all ? (timeSettings?.extension_remaining ?? 0) : (extendTarget?.extension_remaining ?? 0)}
+                maxTotal={timeSettings?.max_extra_minutes ?? 30}
+                loading={extendLoading}
+                error={extendError}
+                onClose={() => !extendLoading && setExtendTarget(null)}
+                onConfirm={submitExtend}
+            />
+
+            <TimeLimitDialog
+                open={timeLimitOpen}
+                current={timeSettings?.time_limit_minutes ?? 60}
+                min={timeSettings?.min_limit_minutes ?? 1}
+                max={timeSettings?.max_limit_minutes ?? 600}
+                inProgressCount={resultSettings?.in_progress_count ?? 0}
+                loading={timeLimitLoading}
+                error={timeLimitError}
+                onClose={() => !timeLimitLoading && setTimeLimitOpen(false)}
+                onConfirm={submitTimeLimit}
+            />
 
             <ExportDialog
                 open={exportDialogOpen}
@@ -775,6 +1210,23 @@ export default function Monitor({ exam, participants, filters }) {
                     border: `1px solid ${theme.palette.divider}`,
                 }}
             >
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                <TextField
+                    select
+                    label="เรียงตาม"
+                    value={SORT_OPTIONS.some((o) => o.value === sortValue) ? sortValue : ''}
+                    onChange={(e) => {
+                        const [field, direction] = e.target.value.split(':');
+                        handleSortChange(field, direction);
+                    }}
+                    sx={{ order: 2, minWidth: { sm: 240 }, flexShrink: 0 }}
+                >
+                    {SORT_OPTIONS.map((option) => (
+                        <MenuItem key={option.value} value={option.value}>
+                            {option.label}
+                        </MenuItem>
+                    ))}
+                </TextField>
                 <TextField
                     fullWidth
                     placeholder="ค้นหาด้วย ชื่อ-สกุล, รหัสประจำตัวนักเรียน หรือ ห้อง..."
@@ -805,6 +1257,7 @@ export default function Monitor({ exam, participants, filters }) {
                         },
                     }}
                 />
+                </Stack>
 
                 {/* Quick Stats */}
                 <Stack
@@ -879,7 +1332,7 @@ export default function Monitor({ exam, participants, filters }) {
                                 key={row.id}
                                 row={row}
                                 exam={exam}
-                                onAction={openConfirm}
+                                onAction={handleCardAction}
                                 onViewCheat={openCheatHistory}
                             />
                         ))
@@ -952,6 +1405,14 @@ export default function Monitor({ exam, participants, filters }) {
                         onPaginationModelChange={handlePaginationChange}
                         pageSizeOptions={[25, 50, 100]}
                         paginationMode="server"
+                        sortingMode="server"
+                        sortingOrder={['asc', 'desc']}
+                        sortModel={[{ field: sort.field, sort: sort.direction as 'asc' | 'desc' }]}
+                        onSortModelChange={(model) => {
+                            if (model[0]?.sort) {
+                                handleSortChange(model[0].field, model[0].sort);
+                            }
+                        }}
                         disableRowSelectionOnClick
                         sx={{
                             border: "none",
@@ -1155,7 +1616,7 @@ export default function Monitor({ exam, participants, filters }) {
                                             รีเซ็ตคำตอบและสุ่มข้อสอบใหม่
                                         </Typography>
                                         <Typography variant="caption" color="text.secondary">
-                                            ลบคำตอบที่ตอบไปแล้วทั้งหมดและสุ่มลำดับข้อสอบใหม่
+                                            ไม่ติ๊ก: นักเรียนทำต่อโดยคำตอบเดิมอยู่ครบ ติ๊ก: ลบคำตอบทั้งหมดอย่างถาวร และกู้คืนไม่ได้
                                         </Typography>
                                     </Box>
                                 }
@@ -1234,7 +1695,8 @@ function formatCheatType(t) {
     return {
         tab_switch: "สลับหน้าจอ",
         exit_fullscreen: "ออกจากโหมดเต็มจอ",
-        screen_resize_split: "แบ่งหน้าจอ"
+        screen_resize_split: "แบ่งหน้าจอ",
+        window_blur: "หน้าต่างลอย / แชทเฮด"
     }[t] || t;
 }
 

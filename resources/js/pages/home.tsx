@@ -25,9 +25,10 @@ import {
 import {
     ExpandMore,
     Lock,
-    Person,
-    Description,
     Google,
+    ContentPaste,
+    Share,
+    CheckCircleOutline,
     Menu as MenuIcon,
     Close as CloseIcon,
 } from "@mui/icons-material";
@@ -38,17 +39,22 @@ export default function LandingPage() {
     const theme = useTheme();
     const isMobile = useMediaQuery(theme.breakpoints.down("md"));
 
-    const googleDataUsage = [
+    const googleFormTips = [
         {
-            icon: <Person />,
-            title: "ข้อมูลโปรไฟล์พื้นฐาน",
-            description: "ชื่อและอีเมลสำหรับสร้างบัญชีผู้ใช้และยืนยันตัวตน",
+            icon: <ContentPaste />,
+            title: "วางลิงก์เพื่อนำเข้า",
+            description:
+                "ในหน้าสร้างข้อสอบ กดนำเข้าจาก Google Form แล้ววางลิงก์ ระบบจะดึงคำถามมาให้",
         },
         {
-            icon: <Description />,
-            title: "Google Forms (ถ้าเลือกใช้)",
-            description:
-                "เข้าถึง Google Forms ของคุณเพื่อนำเข้าข้อสอบมาใช้ในระบบ",
+            icon: <Share />,
+            title: "เปิดแชร์ฟอร์มก่อน",
+            description: 'ตั้งค่าแบบฟอร์มให้ "ทุกคนที่มีลิงก์" เข้าถึงได้ ระบบจึงจะดึงข้อมูลได้',
+        },
+        {
+            icon: <CheckCircleOutline />,
+            title: "ตรวจและเลือกเฉลย",
+            description: "ตรวจคำถาม แล้วเลือกเฉลยให้ครบทุกข้อก่อนบันทึกข้อสอบ",
         },
     ];
 
@@ -58,8 +64,8 @@ export default function LandingPage() {
             answer: "FormGuard เป็นแพลตฟอร์มจัดสอบออนไลน์ที่มีระบบป้องกันการทุจริตในตัว ช่วยให้ครูและอาจารย์สามารถจัดสอบออนไลน์ได้อย่างมั่นใจว่าผลการสอบมีความน่าเชื่อถือ",
         },
         {
-            question: "ทำไมต้องลงชื่อเข้าใช้ด้วย Google?",
-            answer: "การลงชื่อเข้าใช้ด้วย Google ช่วยให้ยืนยันตัวตนได้รวดเร็วและปลอดภัย โดยเราจะเข้าถึงเฉพาะข้อมูลพื้นฐาน (ชื่อและอีเมล) เท่านั้น และหากคุณต้องการนำเข้าข้อสอบจาก Google Forms ระบบจะขออนุญาตเพิ่มเติม",
+            question: "นำเข้าข้อสอบจาก Google Form ได้อย่างไร?",
+            answer: "วางลิงก์ Google Form ในหน้าสร้างข้อสอบได้เลย โดยตั้งค่าแบบฟอร์มให้ทุกคนที่มีลิงก์เข้าถึงได้ จากนั้นตรวจคำถามและเลือกเฉลยก่อนบันทึก",
         },
         {
             question: "ข้อมูลของฉันปลอดภัยหรือไม่?",
@@ -156,7 +162,7 @@ export default function LandingPage() {
                     bgcolor: "white",
                     borderBottom: "1px solid #e0e0e0",
                 }}
-            >
+            > 
                 <Toolbar
                     sx={{
                         justifyContent: "space-between",
@@ -486,7 +492,7 @@ export default function LandingPage() {
                                     fontSize: { xs: "1.1rem", sm: "1.25rem", md: "1.5rem" },
                                 }}
                             >
-                                การใช้ข้อมูลจาก Google
+                                นำเข้าข้อสอบจาก Google Form
                             </Typography>
                         </Box>
                         <Typography
@@ -496,11 +502,10 @@ export default function LandingPage() {
                                 fontSize: { xs: "0.9rem", sm: "1rem" },
                             }}
                         >
-                            เมื่อคุณลงชื่อเข้าใช้ด้วย Google Account
-                            เราจะขออนุญาตเข้าถึงข้อมูลดังนี้:
+                            ไม่ต้องสร้างข้อสอบใหม่ทั้งหมด แค่วางลิงก์ Google Form ที่มีอยู่แล้ว
                         </Typography>
                         <List sx={{ p: 0 }}>
-                            {googleDataUsage.map((item, index) => (
+                            {googleFormTips.map((item, index) => (
                                 <ListItem
                                     key={index}
                                     sx={{
@@ -544,20 +549,6 @@ export default function LandingPage() {
                                 </ListItem>
                             ))}
                         </List>
-                        <Divider sx={{ my: 3 }} />
-                        <Typography
-                            variant="body2"
-                            sx={{
-                                color: "text.secondary",
-                                fontSize: { xs: "0.8rem", sm: "0.875rem" },
-                                lineHeight: 1.6,
-                            }}
-                        >
-                            <strong>หมายเหตุ:</strong>{" "}
-                            ข้อมูลทั้งหมดจะถูกใช้เพื่อการทำงานของระบบเท่านั้น
-                            เราจะไม่แชร์ข้อมูลส่วนตัวของคุณกับบุคคลที่สาม
-                            และคุณสามารถยกเลิกการเชื่อมต่อได้ตลอดเวลา
-                        </Typography>
                     </Paper>
                 </Container>
             </Box>
@@ -786,7 +777,7 @@ export default function LandingPage() {
                                 <br />
                                 กรุณาติดต่อทีมงานได้ที่ไลน์
                                 <br />
-                                <strong>ffken1</strong>
+                                <strong>ampolexe</strong>
                             </Typography>
                         </Grid>
                     </Grid>

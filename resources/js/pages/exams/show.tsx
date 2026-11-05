@@ -1,5 +1,7 @@
 import {
     Alert,
+    Snackbar,
+    keyframes,
     Backdrop,
     Box,
     Button,
@@ -13,7 +15,6 @@ import {
     Chip,
     alpha,
     useTheme,
-    useMediaQuery,
     Stack,
     LinearProgress,
     Avatar,
@@ -29,7 +30,6 @@ import EditNoteIcon from '@mui/icons-material/EditNote';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import SendIcon from '@mui/icons-material/Send';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import PersonIcon from '@mui/icons-material/Person';
@@ -45,16 +45,45 @@ import CloudQueueIcon from '@mui/icons-material/CloudQueue';
 import BuildIcon from '@mui/icons-material/Build';
 
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { router, useForm, usePage } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { UAParser } from 'ua-parser-js';
-import { submitExam, startExam, cheat } from '@/actions/App/Http/Controllers/ExamController';
+import { submitExam, startExam, cheat, forceSubmitExam, timeStatus, showResult, autosave } from '@/actions/App/Http/Controllers/ExamController';
+import { csrfHeaders } from '@/lib/csrf';
+import InAppBrowserGuard from '@/components/exams/InAppBrowserGuard';
+import { ExamThemeProvider, ExamThemeToggle } from '@/components/exams/ExamTheme';
+import { useInAppBrowser } from '@/lib/inAppBrowser';
 import ExamTimer from '@/components/exams/Timer';
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
+import NavigateBeforeIcon from '@mui/icons-material/NavigateBefore';
+import NavigateNextIcon from '@mui/icons-material/NavigateNext';
 
-export default function Show({ exam, questions, questions_count }) {
+
+// ชิป "บันทึกแล้ว" เปล่งแสงสั้นๆ ตอนบันทึกสำเร็จ
+const savedPulse = keyframes`
+    0% { box-shadow: 0 0 0 0 rgba(46, 125, 50, 0.55); transform: scale(1); }
+    40% { box-shadow: 0 0 0 6px rgba(46, 125, 50, 0.18); transform: scale(1.04); }
+    100% { box-shadow: 0 0 0 10px rgba(46, 125, 50, 0); transform: scale(1); }
+`;
+
+// ป้ายตัวเลือกตามตำแหน่งที่แสดง (ลำดับตัวเลือกถูกสลับแยกตามผู้เข้าสอบ)
+const THAI_CHOICE_LABELS = ['ก', 'ข', 'ค', 'ง', 'จ', 'ฉ', 'ช', 'ซ', 'ฌ', 'ญ'];
+const choiceLabel = (index: number) => THAI_CHOICE_LABELS[index] ?? String(index + 1);
+
+export default function Show(props: any) {
+    return (
+        <ExamThemeProvider>
+            <ExamPage {...props} />
+        </ExamThemeProvider>
+    );
+}
+
+function ExamPage({ exam, questions, questions_count, time_limit_minutes, deadline, server_now, exam_closed }: any) {
     const theme = useTheme();
-    const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
     const { auth } = usePage().props;
     const { errors } = usePage().props;
+
+    // เปิดผ่าน Messenger / LINE: ห้ามเริ่มทำข้อสอบจนกว่าจะเปิดในเบราว์เซอร์หลัก
+    const inAppBrowser = useInAppBrowser();
 
     const [show, setShow] = useState(false);
     const [cheatPause, setCheatPause] = useState(false);
@@ -66,62 +95,86 @@ export default function Show({ exam, questions, questions_count }) {
 
     const [showResumeModal, setShowResumeModal] = useState(false);
 
-    const endsAtRef = useRef(
-        new Date(exam.end_date.replace(" ", "T")).getTime()
-    );
+    // ===== จับเวลาสอบ =====
+    // เส้นตายคำนวณที่ server (started_at + เวลาสอบ + เวลาที่ครูเพิ่ม)
+    // ใช้ server_now ชดเชยกรณีนาฬิกาเครื่องนักเรียนไม่ตรง (หรือถูกปรับเวลา)
+    const [deadlineMs, setDeadlineMs] = useState<number | null>(deadline ? Date.parse(deadline) : null);
+    const deadlineMsRef = useRef<number | null>(deadlineMs);
+    const clockOffsetRef = useRef(server_now ? Date.parse(server_now) - Date.now() : 0);
+    const [extensionNotice, setExtensionNotice] = useState<string | null>(null);
 
-    const totalDurationRef = useRef(
-        endsAtRef.current - new Date(exam.start_date.replace(" ", "T")).getTime()
-    );
+    const applyDeadline = useCallback((nextIso: string | null, serverNowIso?: string | null) => {
+        if (serverNowIso) {
+            clockOffsetRef.current = Date.parse(serverNowIso) - Date.now();
+        }
+        const next = nextIso ? Date.parse(nextIso) : null;
+        const prev = deadlineMsRef.current;
+        if (prev !== null && next !== null && next > prev) {
+            const added = Math.round((next - prev) / 60000);
+            if (added > 0) {
+                setExtensionNotice(`อาจารย์เพิ่มเวลาสอบให้ ${added} นาที`);
+            }
+        } else if (prev !== null && next !== null && next < prev) {
+            const removed = Math.round((prev - next) / 60000);
+            if (removed > 0) {
+                setExtensionNotice(`อาจารย์ปรับเวลาสอบ เวลาลดลง ${removed} นาที`);
+            }
+        }
+        deadlineMsRef.current = next;
+        setDeadlineMs(next);
+    }, []);
+
+    // props เปลี่ยน (เช่น หลังกดเริ่มสอบ) → อัปเดตเส้นตาย
+    useEffect(() => {
+        applyDeadline(deadline ?? null, server_now);
+    }, [deadline, server_now, applyDeadline]);
 
     const [timeLeft, setTimeLeft] = useState<number | null>(null);
 
     useEffect(() => {
-        if (!show) return;
+        if (!show || deadlineMs === null) return;
 
-        setTimeLeft(Math.max(0, endsAtRef.current - Date.now()));
-
-        const interval = setInterval(() => {
-            setTimeLeft(prev => {
-                const next = Math.max(0, endsAtRef.current - Date.now());
-                return next;
-            });
-        }, 1000);
+        const tick = () => setTimeLeft(Math.max(0, deadlineMs - (Date.now() + clockOffsetRef.current)));
+        tick();
+        const interval = setInterval(tick, 1000);
 
         return () => clearInterval(interval);
-    }, [show]);
+    }, [show, deadlineMs]);
 
-
+    // ถามเวลาจาก server ทุก 15 วินาที เพื่อรับเวลาที่ครูเพิ่มให้ และรู้ว่าถูกปิดการสอบไปแล้วหรือยัง
     useEffect(() => {
-        if (timeLeft === 0 && show && !hasForceSubmitted.current && !isLocked) {
-            hasForceSubmitted.current = true;
-            setIsLocked(true);
+        if (!show) return;
 
-            router.post(
-                `/exams/${exam.id}/force-submit`,
-                { answers: answersRef.current },
-                {
-                    preserveScroll: true,
-                    onError: () => {
-                        console.error('Force submit failed');
-                    },
+        const poll = async () => {
+            try {
+                const res = await fetch(timeStatus(exam.id).url, {
+                    headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin',
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                if (data.status === 'finished') {
+                    isRefreshingRef.current = true;
+                    router.visit(showResult(exam.id).url);
+                    return;
                 }
-            );
-        }
-    }, [timeLeft, show, isLocked]);
+                applyDeadline(data.deadline ?? null, data.server_now);
+            } catch {
+                // เครือข่ายหลุดชั่วคราว: ใช้เส้นตายเดิมไปก่อน
+            }
+        };
 
-    const danger =
-        timeLeft !== null &&
-        timeLeft <= totalDurationRef.current * 0.2;
+        const interval = setInterval(poll, 15000);
+        return () => clearInterval(interval);
+    }, [show, exam.id, applyDeadline]);
+
+    const danger = timeLeft !== null && timeLeft <= 5 * 60 * 1000;
 
     const hours = timeLeft ? Math.floor(timeLeft / (1000 * 60 * 60)) : 0;
     const minutes = timeLeft ? Math.floor((timeLeft % (1000 * 60 * 60)) / (1000 * 60)) : 0;
     const seconds = timeLeft ? Math.floor((timeLeft % (1000 * 60)) / 1000) : 0;
 
 
-    const { data, setData, post } = useForm({
-        answers: {},
-    });
 
     const parser = new UAParser();
     const result = parser.getResult();
@@ -129,20 +182,266 @@ export default function Show({ exam, questions, questions_count }) {
     const [answers, setAnswers] = useState({});
     const answersRef = useRef({});
 
-    const pendingQueueRef = useRef<Record<string, string>>({});
+    // ===== ระบบกันคำตอบหาย (บันทึกอัตโนมัติแบบทนเน็ตหลุด) =====
+    // คำตอบที่ยังไม่ถึง server เก็บไว้ทั้งในหน่วยความจำและ localStorage
+    // เน็ตหลุด / แท็บถูกปิด / รีเฟรช / แบตหมด → เปิดหน้าใหม่แล้วระบบส่งต่อให้อัตโนมัติ
+    const studentId = (auth as any)?.student?.id ?? 'guest';
+    const storageKey = `eyeguard:exam:${exam.id}:${studentId}:pending`;
+
+    const pendingQueueRef = useRef<Record<string, string>>({}); // รอส่ง
+    const inflightRef = useRef<Record<string, string>>({}); // กำลังส่ง (ยังไม่ยืนยัน)
     const [pendingCount, setPendingCount] = useState(0);
 
-    const [syncStatus, setSyncStatus] = useState<"synced" | "syncing" | "pending" | "error">("synced");
+    const [syncStatus, setSyncStatus] = useState<"synced" | "syncing" | "pending" | "offline" | "error">("synced");
+    const [syncErrorMessage, setSyncErrorMessage] = useState<string | null>(null);
+    // บันทึกสำเร็จล่าสุด: ให้ชิป "บันทึกแล้ว" เปล่งแสงสั้นๆ 1.4 วินาทีแล้วกลับมานิ่ง
+    const [justSaved, setJustSaved] = useState(false);
+    const justSavedTimerRef = useRef<any>(null);
+    useEffect(() => () => clearTimeout(justSavedTimerRef.current), []);
+
+    // ===== ม่านดำบดบังข้อสอบ (Blackout Curtain) =====
+    // หน้าสอบเสีย focus (แตะแชทเฮด Messenger / หน้าต่างลอย / สลับแอป) → ปิดทับโจทย์ทั้งหมดทันที
+    // กลับมาแตะหน้าสอบ → เปิดม่านเอง (การรายงานทุจริตยังทำงานตามระบบ anti-cheat เดิม)
+    const [curtain, setCurtain] = useState(false);
+    useEffect(() => {
+        if (!show) {
+            setCurtain(false);
+            return;
+        }
+
+        const update = () => {
+            const hidden = document.hidden || document.visibilityState === "hidden";
+            setCurtain(hidden || !document.hasFocus());
+        };
+        const onBlur = () => setCurtain(true); // ทันที ไม่รอรอบตรวจ
+        const onFocus = () => update();
+
+        update();
+        window.addEventListener("blur", onBlur);
+        window.addEventListener("focus", onFocus);
+        document.addEventListener("visibilitychange", update);
+        // บาง Android ไม่ยิง blur เมื่อแตะหน้าต่างลอย จึงเช็กซ้ำทุก 200ms
+        const poll = setInterval(update, 200);
+
+        return () => {
+            clearInterval(poll);
+            window.removeEventListener("blur", onBlur);
+            window.removeEventListener("focus", onFocus);
+            document.removeEventListener("visibilitychange", update);
+        };
+    }, [show]);
+
+    // ===== แสดงข้อสอบทีละข้อ =====
+    // ภาพแคปหน้าจอหนึ่งภาพได้แค่ข้อเดียว และลำดับข้อของแต่ละคนถูกสลับ จึงส่งต่อให้เพื่อนได้ยาก
+    const questionIndexKey = `eyeguard:exam:${exam.id}:${(auth as any)?.student?.id ?? 'guest'}:q`;
+    const [currentIndex, setCurrentIndex] = useState<number>(() => {
+        try {
+            const saved = parseInt(sessionStorage.getItem(questionIndexKey) ?? '0', 10);
+            return Number.isFinite(saved) && saved >= 0 ? saved : 0;
+        } catch {
+            return 0;
+        }
+    });
+    const totalQuestions = questions?.length ?? 0;
+    const safeIndex = totalQuestions > 0 ? Math.min(currentIndex, totalQuestions - 1) : 0;
+    const questionTopRef = useRef<HTMLDivElement | null>(null);
+
+    const goToQuestion = useCallback((index: number) => {
+        if (totalQuestions === 0) return;
+        const next = Math.max(0, Math.min(index, totalQuestions - 1));
+        setCurrentIndex(next);
+        try {
+            sessionStorage.setItem(questionIndexKey, String(next));
+        } catch {
+            // ignore
+        }
+        // เลื่อนกลับไปหัวข้อ (ช่องพิมพ์อาจยังมี focus → ปล่อยก่อนเพื่อไม่ให้คีย์บอร์ดค้าง)
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        questionTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, [totalQuestions, questionIndexKey]);
+
+    const [isOnline, setIsOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
     const isSyncingRef = useRef(false);
     const retryCountRef = useRef(0);
-    const maxRetries = 3;
-
+    const retryTimerRef = useRef<any>(null);
     const syncTimerRef = useRef<any>(null);
+    const stoppedRef = useRef(false); // ส่งข้อสอบแล้ว / ถูกปิดการสอบ → หยุด autosave
+    const triggerSyncRef = useRef<() => void>(() => {});
 
     const answeredCount = Object.keys(answers).filter(k => answers[k] && answers[k].toString().trim() !== '').length;
 
-    const handleAnswerChange = useCallback((qid: string, value: string) => {
-        if (isLocked) return;
+    const unsyncedAnswers = () => ({ ...inflightRef.current, ...pendingQueueRef.current });
+
+    const persistPending = useCallback(() => {
+        const all = { ...inflightRef.current, ...pendingQueueRef.current };
+        try {
+            if (Object.keys(all).length === 0) {
+                localStorage.removeItem(storageKey);
+            } else {
+                localStorage.setItem(storageKey, JSON.stringify({ answers: all, savedAt: Date.now() }));
+            }
+        } catch {
+            // storage เต็ม / ถูกปิด (private mode): ยังมีคิวในหน่วยความจำ
+        }
+        setPendingCount(Object.keys(all).length);
+    }, [storageKey]);
+
+    const readPersisted = useCallback((): Record<string, string> => {
+        try {
+            const raw = localStorage.getItem(storageKey);
+            const parsed = raw ? JSON.parse(raw) : null;
+            return parsed && parsed.answers && typeof parsed.answers === 'object' ? parsed.answers : {};
+        } catch {
+            return {};
+        }
+    }, [storageKey]);
+
+    const clearPersisted = useCallback(() => {
+        pendingQueueRef.current = {};
+        inflightRef.current = {};
+        try {
+            localStorage.removeItem(storageKey);
+        } catch {
+            // ignore
+        }
+        setPendingCount(0);
+    }, [storageKey]);
+
+    const goToResult = useCallback(() => {
+        stoppedRef.current = true;
+        isRefreshingRef.current = true;
+        clearPersisted();
+        router.visit(showResult(exam.id).url);
+    }, [exam.id, clearPersisted]);
+
+    const scheduleRetry = useCallback(() => {
+        clearTimeout(retryTimerRef.current);
+        // 2, 4, 8, 16, 30, 30, ... วินาที (ลองไปเรื่อยๆ จนกว่าจะสำเร็จ)
+        const delay = Math.min(30000, 1000 * Math.pow(2, Math.min(retryCountRef.current, 5)));
+        retryTimerRef.current = setTimeout(() => triggerSyncRef.current(), delay);
+    }, []);
+
+    const triggerSync = useCallback(async () => {
+        if (stoppedRef.current || isSyncingRef.current) return;
+        if (Object.keys(pendingQueueRef.current).length === 0) return;
+
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            setSyncStatus("offline");
+            return; // รอ event 'online'
+        }
+
+        isSyncingRef.current = true;
+        setSyncStatus("syncing");
+
+        const toSync = { ...pendingQueueRef.current };
+        inflightRef.current = toSync;
+        pendingQueueRef.current = {};
+        persistPending();
+
+        // ok = server บันทึกแล้ว, auth = เซสชันหลุด/ถูกระงับ (ไม่ลองซ้ำอัตโนมัติ), retry = เน็ต/server มีปัญหา
+        let outcome: 'ok' | 'auth' | 'retry' = 'retry';
+        let data: any = null;
+
+        try {
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 15000);
+            let res: Response;
+            try {
+                res = await fetch(autosave(exam.id).url, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Accept: 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        ...csrfHeaders(),
+                    },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ answers: toSync }),
+                    signal: controller.signal,
+                });
+            } finally {
+                clearTimeout(timeout);
+            }
+            data = await res.json().catch(() => null);
+
+            if (res.ok && data) {
+                outcome = 'ok';
+            } else if (res.status === 422) {
+                outcome = 'ok'; // ข้อมูลไม่ถูกต้อง ส่งซ้ำก็ไม่ผ่าน: ทิ้งชุดนี้
+            } else if (res.status === 401 || res.status === 403) {
+                outcome = 'auth';
+            }
+        } catch {
+            outcome = 'retry'; // เน็ตหลุด / timeout
+        } finally {
+            isSyncingRef.current = false;
+        }
+
+        if (outcome === 'ok') {
+            inflightRef.current = {};
+            retryCountRef.current = 0;
+            setSyncErrorMessage(null);
+            persistPending();
+
+            if (data?.status === 'finished') {
+                goToResult();
+                return;
+            }
+            if (data && 'deadline' in data) {
+                applyDeadline(data.deadline ?? null, data.server_now);
+            }
+
+            if (Object.keys(pendingQueueRef.current).length > 0) {
+                setSyncStatus("pending");
+                setTimeout(() => triggerSyncRef.current(), 300);
+            } else {
+                setSyncStatus("synced");
+                setJustSaved(true);
+                clearTimeout(justSavedTimerRef.current);
+                justSavedTimerRef.current = setTimeout(() => setJustSaved(false), 1400);
+            }
+            return;
+        }
+
+        // ไม่สำเร็จ: คืนคำตอบเข้าคิว (คำตอบที่แก้ใหม่ระหว่างส่งมีลำดับความสำคัญกว่า) และเก็บในเครื่องไว้
+        pendingQueueRef.current = { ...toSync, ...pendingQueueRef.current };
+        inflightRef.current = {};
+        persistPending();
+
+        if (outcome === 'auth') {
+            // ถูกพัก: คำตอบอยู่ในคิว และจะส่งได้เองหลังครูอนุญาต ไม่ใช่ข้อผิดพลาด
+            if (data?.status === 'paused') {
+                setSyncStatus("pending");
+                return;
+            }
+
+            setSyncStatus("error");
+            setSyncErrorMessage(
+                data?.status === 'banned'
+                    ? 'ถูกระงับการสอบ คำตอบที่ยังไม่ได้บันทึกถูกเก็บไว้ในเครื่องนี้'
+                    : (data?.error || 'เซสชันการสอบหมดอายุ คำตอบถูกเก็บไว้ในเครื่องนี้ กรุณาเข้าสอบใหม่ด้วยข้อมูลเดิมในเครื่องเดิม')
+            );
+            if (data?.status === 'banned') {
+                router.reload();
+            }
+            return;
+        }
+
+        retryCountRef.current++;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            setSyncStatus("offline");
+        } else {
+            setSyncStatus(retryCountRef.current >= 3 ? "error" : "pending");
+            setSyncErrorMessage(retryCountRef.current >= 3 ? 'เชื่อมต่อ server ไม่ได้ ระบบจะลองบันทึกให้อัตโนมัติ' : null);
+        }
+        scheduleRetry();
+    }, [exam.id, persistPending, goToResult, applyDeadline, scheduleRetry]);
+
+    triggerSyncRef.current = triggerSync;
+
+    // ปรนัยกดครั้งเดียวจบ ส่งเกือบทันที (เผื่อเวลาให้รวมการกดเปลี่ยนใจติดกัน) ส่วนข้อเขียนรอให้หยุดพิมพ์ก่อน
+    const handleAnswerChange = useCallback((qid: string, value: string, syncDelayMs = 800) => {
+        if (isLocked || stoppedRef.current) return;
 
         setAnswers(prev => {
             const updated = { ...prev, [qid]: value };
@@ -151,71 +450,23 @@ export default function Show({ exam, questions, questions_count }) {
         });
 
         pendingQueueRef.current[qid] = value;
-        setPendingCount(Object.keys(pendingQueueRef.current).length);
-        setSyncStatus("pending");
+        persistPending(); // เก็บลงเครื่องทันที ก่อนส่ง
+        setSyncStatus(typeof navigator !== 'undefined' && navigator.onLine === false ? "offline" : "pending");
 
         clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = setTimeout(() => {
-            triggerSync();
-        }, 800);
-
-    }, [isLocked]);
-
-    const triggerSync = useCallback(() => {
-        if (isSyncingRef.current || Object.keys(pendingQueueRef.current).length === 0) {
-            return;
-        }
-
-        isSyncingRef.current = true;
-        setSyncStatus("syncing");
-
-        const toSync = { ...pendingQueueRef.current };
-        pendingQueueRef.current = {};
-        setPendingCount(0);
-
-        router.post(
-            `/exams/${exam.id}/autosave`,
-            { answers: toSync },
-            {
-                preserveState: true,
-                preserveScroll: true,
-                onSuccess: () => {
-                    isSyncingRef.current = false;
-                    retryCountRef.current = 0;
-
-                    if (Object.keys(pendingQueueRef.current).length > 0) {
-                        setSyncStatus("pending");
-                        setTimeout(triggerSync, 300);
-                    } else {
-                        setSyncStatus("synced");
-                    }
-                },
-                onError: () => {
-                    isSyncingRef.current = false;
-                    retryCountRef.current++;
-
-                    pendingQueueRef.current = { ...toSync, ...pendingQueueRef.current };
-                    setPendingCount(Object.keys(pendingQueueRef.current).length);
-
-                    if (retryCountRef.current < maxRetries) {
-                        setSyncStatus("pending");
-                        setTimeout(triggerSync, 1000 * Math.pow(2, retryCountRef.current));
-                    } else {
-                        setSyncStatus("error");
-                    }
-                },
-            }
-        );
-    }, [exam.id]);
+        syncTimerRef.current = setTimeout(() => triggerSyncRef.current(), syncDelayMs);
+    }, [isLocked, persistPending]);
 
     const handleRetrySync = useCallback(() => {
         retryCountRef.current = 0;
+        setSyncErrorMessage(null);
         setSyncStatus("pending");
-        triggerSync();
-    }, [triggerSync]);
+        triggerSyncRef.current();
+    }, []);
 
+    // โหลดคำตอบจาก server แล้วทับด้วยคำตอบที่ค้างอยู่ในเครื่อง (ใหม่กว่า เพราะยังส่งไม่ถึง server)
     useEffect(() => {
-        const restored = {};
+        const restored: Record<string, string> = {};
         if (!questions || questions?.length === 0) return;
 
         questions.forEach(q => {
@@ -225,15 +476,93 @@ export default function Show({ exam, questions, questions_count }) {
                 restored[q.id] = q.question_answer;
             }
         });
+
+        const validIds = new Set(questions.map((q: any) => String(q.id)));
+        const local = readPersisted();
+        const recovered: Record<string, string> = {};
+        Object.entries(local).forEach(([qid, value]) => {
+            if (validIds.has(String(qid))) {
+                restored[qid] = value;
+                recovered[qid] = value;
+            }
+        });
+
         setAnswers(restored);
         answersRef.current = restored;
-    }, [questions]);
+
+        pendingQueueRef.current = { ...recovered, ...pendingQueueRef.current };
+        persistPending();
+        if (Object.keys(pendingQueueRef.current).length > 0) {
+            setSyncStatus("pending");
+            setTimeout(() => triggerSyncRef.current(), 500);
+        }
+    }, [questions, readPersisted, persistPending]);
+
+    // เน็ตกลับมา / กลับมาที่แท็บ → ส่งทันที, และเช็กคิวทุก 10 วินาทีเผื่อ navigator.onLine ไม่ตรงความจริง
+    useEffect(() => {
+        const goOnline = () => {
+            setIsOnline(true);
+            retryCountRef.current = 0;
+            triggerSyncRef.current();
+            if (retrySubmitRef.current) {
+                clearTimeout(submitTimerRef.current);
+                retrySubmitRef.current();
+            }
+        };
+        const goOffline = () => {
+            setIsOnline(false);
+            if (Object.keys(unsyncedAnswers()).length > 0) setSyncStatus("offline");
+        };
+        const onVisible = () => {
+            if (document.visibilityState === 'visible') triggerSyncRef.current();
+        };
+        // แท็บกำลังถูกปิด/ย่อ: ส่งคำตอบที่ค้างแบบ keepalive (ไม่สำเร็จก็ยังมีใน localStorage)
+        const onPageHide = () => {
+            const all = unsyncedAnswers();
+            if (stoppedRef.current || Object.keys(all).length === 0) return;
+            try {
+                fetch(autosave(exam.id).url, {
+                    method: 'POST',
+                    keepalive: true,
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Accept: 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        ...csrfHeaders(),
+                    },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ answers: all }),
+                }).catch(() => {});
+            } catch {
+                // ignore
+            }
+        };
+        const heartbeat = setInterval(() => {
+            if (!isSyncingRef.current && Object.keys(pendingQueueRef.current).length > 0) {
+                triggerSyncRef.current();
+            }
+        }, 10000);
+
+        window.addEventListener('online', goOnline);
+        window.addEventListener('offline', goOffline);
+        document.addEventListener('visibilitychange', onVisible);
+        window.addEventListener('pagehide', onPageHide);
+
+        return () => {
+            clearInterval(heartbeat);
+            clearTimeout(retryTimerRef.current);
+            window.removeEventListener('online', goOnline);
+            window.removeEventListener('offline', goOffline);
+            document.removeEventListener('visibilitychange', onVisible);
+            window.removeEventListener('pagehide', onPageHide);
+        };
+    }, [exam.id]);
 
     useEffect(() => {
         const handleBeforeUnload = (e: BeforeUnloadEvent) => {
             if (isRefreshingRef.current) return;
 
-            if (Object.keys(pendingQueueRef.current).length > 0) {
+            if (Object.keys(unsyncedAnswers()).length > 0) {
                 e.preventDefault();
                 e.returnValue = 'มีคำตอบที่ยังไม่ได้บันทึก คุณแน่ใจหรือไม่ว่าต้องการออก?';
             }
@@ -242,6 +571,66 @@ export default function Show({ exam, questions, questions_count }) {
         window.addEventListener('beforeunload', handleBeforeUnload);
         return () => window.removeEventListener('beforeunload', handleBeforeUnload);
     }, []);
+
+    // ===== ส่งข้อสอบแบบลองซ้ำจนสำเร็จ =====
+    // Inertia ไม่เรียก onError ตอนเน็ตหลุด และยกเลิก visit เดิมเมื่อมี visit ใหม่ (เช่น รายงานการโกง)
+    // จึงต้องลองใหม่เองใน onFinish/onCancel
+    const submitTimerRef = useRef<any>(null);
+    const retrySubmitRef = useRef<null | (() => void)>(null);
+    const [submitIssue, setSubmitIssue] = useState<string | null>(null);
+
+    const submitReliably = useCallback((url: string, onValidationError?: () => void) => {
+        clearTimeout(submitTimerRef.current);
+
+        const attempt = () => {
+            retrySubmitRef.current = null;
+            let settled = false;
+
+            const retryLater = () => {
+                if (settled) return;
+                settled = true;
+                setSubmitIssue(
+                    typeof navigator !== 'undefined' && navigator.onLine === false
+                        ? 'ออฟไลน์อยู่ คำตอบถูกเก็บไว้ในเครื่องแล้ว ระบบจะส่งข้อสอบให้อัตโนมัติเมื่อเชื่อมต่อได้ (ห้ามปิดหน้านี้)'
+                        : 'ส่งข้อสอบไม่สำเร็จ กำลังลองใหม่อัตโนมัติ...'
+                );
+                retrySubmitRef.current = attempt;
+                submitTimerRef.current = setTimeout(attempt, 5000);
+            };
+
+            router.post(url, { answers: answersRef.current }, {
+                preserveScroll: true,
+                onSuccess: (page: any) => {
+                    settled = true;
+                    setSubmitIssue(null);
+                    if (page?.component === 'exams/result') {
+                        stoppedRef.current = true;
+                        clearPersisted();
+                    }
+                },
+                onError: () => {
+                    settled = true;
+                    setSubmitIssue(null);
+                    onValidationError?.();
+                },
+                onCancel: retryLater,
+                onFinish: retryLater,
+            });
+        };
+
+        attempt();
+    }, [clearPersisted]);
+
+    // หมดเวลา → ล็อกหน้าสอบและบังคับส่งพร้อมคำตอบล่าสุด (server ตรวจเวลาซ้ำอีกชั้น และผ่อนผันให้ 3 นาที)
+    useEffect(() => {
+        if (!show || timeLeft === null || timeLeft > 0 || hasForceSubmitted.current) return;
+
+        hasForceSubmitted.current = true;
+        isRefreshingRef.current = true;
+        setIsLocked(true);
+
+        submitReliably(forceSubmitExam(exam.id).url);
+    }, [show, timeLeft, exam.id, submitReliably]);
 
     useEffect(() => {
         const handleScroll = () => {
@@ -257,7 +646,7 @@ export default function Show({ exam, questions, questions_count }) {
 
 
     const handleStartExam = () => {
-        if (isStarting) return;
+        if (isStarting || inAppBrowser) return;
         setIsStarting(true);
 
         document.documentElement.requestFullscreen?.();
@@ -268,9 +657,9 @@ export default function Show({ exam, questions, questions_count }) {
                 setShow(true);
                 setIsStarting(false);
             },
-            onError: () => {
-                setIsStarting(false);
-            },
+            // เน็ตหลุด/ถูกยกเลิก: ปลดปุ่มให้กดใหม่ได้
+            onFinish: () => setIsStarting(false),
+            onCancel: () => setIsStarting(false),
         });
     };
 
@@ -280,7 +669,8 @@ export default function Show({ exam, questions, questions_count }) {
                 sessionStorage.removeItem('exam_safe_refresh');
                 setShowResumeModal(true);
             }
-        } catch (e) {
+        } catch {
+            // อ่าน sessionStorage ไม่ได้: ถือว่าไม่ได้รีเฟรชแบบปลอดภัย
         }
     }, []);
 
@@ -294,8 +684,8 @@ export default function Show({ exam, questions, questions_count }) {
 
         try {
             sessionStorage.setItem('exam_safe_refresh', exam.id.toString());
-        } catch (e) {
-
+        } catch {
+            // เก็บ sessionStorage ไม่ได้: รีเฟรชต่อได้ แค่ไม่มีหน้าต่างกลับเข้าสอบ
         }
 
         if (document.fullscreenElement) {
@@ -314,34 +704,57 @@ export default function Show({ exam, questions, questions_count }) {
         if (isLocked || isSubmitting) return;
 
         setIsSubmitting(true);
+        isRefreshingRef.current = true; // ระหว่างส่ง ไม่นับการออกจากหน้าเป็นการโกง
+
+        submitReliably(submitExam(exam.id).url, () => {
+            // ตอบไม่ครบ ฯลฯ: ให้แก้แล้วกดส่งใหม่
+            setIsSubmitting(false);
+            isRefreshingRef.current = false;
+        });
+    };
+
+
+    const isReportingCheatRef = useRef(false);
+    const [lastCheatReason, setLastCheatReason] = useState<string | null>(null);
+
+    const cheatReasonText = (type: string | null) => {
+        if (type === "tab_switch") return "สลับแท็บ / พับหน้าจอ / ออกจากหน้าสอบ";
+        if (type === "exit_fullscreen") return "ออกจากโหมดเต็มหน้าจอ (Fullscreen)";
+        if (type === "screen_resize_split") return "แบ่งหน้าจอ (Split Screen) / ย่อขนาดหน้าต่าง หรือมีคีย์บอร์ดของแอปอื่นเด้งขึ้นมาทับหน้าสอบ";
+        if (type === "window_blur") return "ตรวจพบการเปิดหน้าต่างลอย หรือแตะแชทเฮด Messenger";
+        return "ละเมิดกติกาการควบคุมหน้าจอสอบ";
+    };
+
+    const reportCheat = useCallback((type: "tab_switch" | "window_blur" | "exit_fullscreen" | "screen_resize_split") => {
+        if (isRefreshingRef.current || isReportingCheatRef.current || isLocked) return;
+
+        isReportingCheatRef.current = true;
+        setLastCheatReason(type);
+        setCheatPause(true);
 
         router.post(
-            submitExam(exam.id).url,
-            { answers: answersRef.current },
+            cheat(exam.id).url,
+            { type },
             {
+                preserveState: true,
                 preserveScroll: true,
-                onError: () => {
-                    setIsSubmitting(false);
-                },
-                onSuccess: () => {
-
-                },
             }
         );
-    };
 
-
-    const reportCheat = (type: string) => {
-        router.post(cheat(exam.id).url, { type });
-        setCheatPause(true);
         if (document.fullscreenElement) {
-            document.exitFullscreen();
+            document.exitFullscreen().catch(() => {});
         }
-    };
+    }, [exam.id, isLocked]);
 
     useEffect(() => {
-        if (auth?.student?.status === 'paused') setCheatPause(true);
-    }, []);
+        if (auth?.student?.status === 'paused') {
+            isReportingCheatRef.current = true;
+            setCheatPause(true);
+        } else if (auth?.student?.status === 'started') {
+            isReportingCheatRef.current = false;
+            setCheatPause(false);
+        }
+    }, [auth?.student?.status]);
 
     useEffect(() => {
         document.body.style.overflow = cheatPause ? "hidden" : "auto";
@@ -349,32 +762,179 @@ export default function Show({ exam, questions, questions_count }) {
     }, [cheatPause]);
 
     useEffect(() => {
-        if (!show) return;
+        if (!show || cheatPause || isLocked) return;
 
+        let blurTimer: any = null;
+        let resizeTimer: any = null;
+
+        // 1. ตรวจจับการออกจากโหมดเต็มจอ (Exit Fullscreen)
         const onFull = () => {
-            if (isRefreshingRef.current) return;
-            if (!document.fullscreenElement) reportCheat("exit_fullscreen");
+            if (isRefreshingRef.current || isReportingCheatRef.current) return;
+            if (!document.fullscreenElement) {
+                reportCheat("exit_fullscreen");
+            }
         };
 
+        // 2. ตรวจจับการสลับแท็บ หรือพับหน้าจอลง (Visibility Hidden)
         const onTab = () => {
-            if (isRefreshingRef.current) return;
-            if (document.visibilityState === "hidden") reportCheat("tab_switch");
+            if (isRefreshingRef.current || isReportingCheatRef.current) return;
+            if (document.visibilityState === "hidden" || document.hidden) {
+                reportCheat("tab_switch");
+            }
+        };
+
+        // 3. ตรวจจับการเปิดหน้าต่างลอย (Floating App / Pop-up) หรือคลิกสลับไปโปรแกรมอื่น (Window Blur)
+        const onWindowBlur = () => {
+            if (isRefreshingRef.current || isReportingCheatRef.current) return;
+            clearTimeout(blurTimer);
+            blurTimer = setTimeout(() => {
+                if (!document.hasFocus() && !isRefreshingRef.current && !isReportingCheatRef.current) {
+                    reportCheat("window_blur");
+                }
+            }, 250);
+        };
+
+        // 4. ตรวจจับการแบ่งหน้าจอ (Split Screen) หรือย่อขนาดหน้าต่าง (Resize)
+        const checkSplitOrResize = () => {
+            if (isRefreshingRef.current || isReportingCheatRef.current) return;
+
+            const screenW = window.screen.width || window.innerWidth;
+            const screenH = window.screen.height || window.innerHeight;
+            const viewW = window.innerWidth;
+            const viewH = window.innerHeight;
+
+            if (!screenW || !screenH) return;
+
+            const wRatio = viewW / screenW;
+            const hRatio = viewH / screenH;
+
+            const activeTag = document.activeElement?.tagName;
+            const isTyping = activeTag === "TEXTAREA" || activeTag === "INPUT";
+
+            // หากความกว้างหน้าต่างย่อลงต่ำกว่า 82% ของหน้าจอ (เช่น แบ่งครึ่งจอซ้าย-ขวา)
+            if (wRatio <= 0.82) {
+                reportCheat("screen_resize_split");
+                return;
+            }
+
+            // หากความสูงหน้าต่างย่อลงผิดปกติ (เช่น แบ่งขอบบน-ล่าง โดยไม่ได้เกิดจากคีย์บอร์ดมือถือตอนพิมพ์ข้อเขียน)
+            const minHeightRatio = result.device.type === "mobile" || result.device.type === "tablet" ? 0.52 : 0.72;
+            if (!isTyping && hRatio <= minHeightRatio) {
+                reportCheat("screen_resize_split");
+            }
+        };
+
+        const onResize = () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(checkSplitOrResize, 200);
         };
 
         const blockDevtools = (e: KeyboardEvent) => {
-            if (e.key === "F12" || (e.ctrlKey && e.shiftKey && ["I", "J", "C"].includes(e.key))) {
+            if (
+                e.key === "F12" ||
+                (e.ctrlKey && e.shiftKey && ["I", "J", "C", "i", "j", "c"].includes(e.key)) ||
+                (e.ctrlKey && ["U", "u", "S", "s", "P", "p"].includes(e.key))
+            ) {
                 e.preventDefault();
             }
         };
 
-        const onResize = () => { };
-        onResize();
+        const preventDefaultAction = (e: Event) => e.preventDefault();
+        const handleContextMenu = (e: Event) => e.preventDefault();
 
-        const preventDefaultAction = (e) => e.preventDefault();
-        const handleContextMenu = (e) => e.preventDefault();
+        // 5. Active Focus Heartbeat: ดักหน้าต่างลอย / Smart Sidebar / แชทเฮด Messenger บน Android
+        // บางเครื่องไม่ยิง blur หรือ visibilitychange เมื่อนักเรียนแตะหน้าต่างที่ลอยซ้อนอยู่
+        // จึงเช็กสถานะ focus เองทุก 300ms ถ้าเสีย focus ติดต่อกันเกิน 1 วินาทีถือว่าทุจริต
+        const HEARTBEAT_MS = 300;
+        const LOST_FOCUS_LIMIT_MS = 1000;
+        const heartbeatArmedAt = Date.now() + 1500; // ผ่อนผันช่วงเริ่มสอบ/เข้าโหมดเต็มจอ
+        let lostFocusSince: number | null = null;
+
+        const focusHeartbeat = setInterval(() => {
+            if (isRefreshingRef.current || isReportingCheatRef.current || Date.now() < heartbeatArmedAt) {
+                lostFocusSince = null;
+                return;
+            }
+
+            const hidden = document.hidden || document.visibilityState === "hidden";
+            const unfocused = !document.hasFocus();
+
+            if (!hidden && !unfocused) {
+                lostFocusSince = null;
+                return;
+            }
+
+            if (lostFocusSince === null) {
+                lostFocusSince = Date.now();
+                return;
+            }
+
+            if (Date.now() - lostFocusSince >= LOST_FOCUS_LIMIT_MS) {
+                lostFocusSince = null;
+                // หน้าถูกซ่อน = สลับแท็บ/แอป, หน้ายังแสดงแต่เสีย focus = มีหน้าต่างลอย/แชทเฮดทับอยู่
+                reportCheat(hidden ? "tab_switch" : "window_blur");
+            }
+        }, HEARTBEAT_MS);
+
+        // 6. คีย์บอร์ดของแอปภายนอก (Visual Viewport Keyboard Hijack)
+        // ถ้าพื้นที่แสดงผลหดลงเหลือไม่ถึง 72% แต่นักเรียนไม่ได้กำลังพิมพ์ในช่องคำตอบของข้อสอบ
+        // แปลว่ามีคีย์บอร์ดของแชทภายนอกหรือหน้าต่างค้นหาเด้งขึ้นมาแย่งพื้นที่
+        const vv = window.visualViewport;
+        const KEYBOARD_HIJACK_RATIO = 0.72;
+        // ความสูงเต็มของหน้าจอแยกตามความกว้าง (หมุนจอแล้วความกว้างเปลี่ยน จึงไม่ใช้ฐานของแนวตั้งกับแนวนอน)
+        const viewportBaselines: Record<number, number> = {};
+        let keyboardTimer: any = null;
+
+        const isExamTextEntry = (el: Element | null) => {
+            if (!el) return false;
+            if (el.tagName === "TEXTAREA") return true;
+            if (el.tagName === "INPUT") {
+                const type = (el as HTMLInputElement).type;
+                // radio/checkbox ของข้อปรนัยไม่ทำให้คีย์บอร์ดเด้ง จึงไม่นับเป็นการพิมพ์
+                return !["radio", "checkbox", "button", "submit", "reset", "range", "color", "file", "hidden", "image"].includes(type);
+            }
+            return (el as HTMLElement).isContentEditable === true;
+        };
+
+        const baselineFor = () => {
+            if (!vv) return 0;
+            const key = Math.round(vv.width);
+            const candidate = Math.max(window.innerHeight, vv.scale <= 1.05 ? vv.height : 0);
+            viewportBaselines[key] = Math.max(viewportBaselines[key] ?? 0, candidate);
+            return viewportBaselines[key];
+        };
+
+        const isKeyboardHijacked = () => {
+            if (!vv) return false;
+            if (vv.scale > 1.05) return false; // นักเรียนซูมด้วยสองนิ้ว ไม่ใช่คีย์บอร์ด
+            const baseline = baselineFor();
+            if (!baseline) return false;
+            return vv.height < baseline * KEYBOARD_HIJACK_RATIO && !isExamTextEntry(document.activeElement);
+        };
+
+        const onVisualViewportResize = () => {
+            if (isRefreshingRef.current || isReportingCheatRef.current) return;
+            clearTimeout(keyboardTimer);
+            if (!isKeyboardHijacked()) return;
+            // ยืนยันซ้ำหลัง 600ms: กันช่วงที่คีย์บอร์ดของช่องคำตอบเรากำลังปิด (เสีย focus ก่อนจอขยายกลับ)
+            keyboardTimer = setTimeout(() => {
+                if (!isRefreshingRef.current && !isReportingCheatRef.current && isKeyboardHijacked()) {
+                    reportCheat("screen_resize_split");
+                }
+            }, 600);
+        };
+
+        baselineFor();
+        vv?.addEventListener("resize", onVisualViewportResize);
+
+        // ตรวจสอบขนาดหน้าจอทันทีที่เริ่มสอบ
+        checkSplitOrResize();
 
         document.addEventListener("visibilitychange", onTab);
         document.addEventListener("fullscreenchange", onFull);
+        window.addEventListener("blur", onWindowBlur);
+        window.addEventListener("pagehide", onTab);
+        window.addEventListener("resize", onResize);
         document.addEventListener("keydown", blockDevtools);
         document.addEventListener("contextmenu", handleContextMenu);
         document.addEventListener("selectstart", preventDefaultAction);
@@ -382,23 +942,31 @@ export default function Show({ exam, questions, questions_count }) {
         document.addEventListener("cut", preventDefaultAction);
         document.addEventListener("paste", preventDefaultAction);
         document.addEventListener("dragstart", preventDefaultAction);
-        window.addEventListener("resize", onResize);
 
         return () => {
+            clearInterval(focusHeartbeat);
+            clearTimeout(keyboardTimer);
+            vv?.removeEventListener("resize", onVisualViewportResize);
+            clearTimeout(blurTimer);
+            clearTimeout(resizeTimer);
             document.removeEventListener("visibilitychange", onTab);
             document.removeEventListener("fullscreenchange", onFull);
+            window.removeEventListener("blur", onWindowBlur);
+            window.removeEventListener("pagehide", onTab);
+            window.removeEventListener("resize", onResize);
             document.removeEventListener("keydown", blockDevtools);
             document.removeEventListener("contextmenu", handleContextMenu);
-            window.removeEventListener("resize", onResize);
             document.removeEventListener("selectstart", preventDefaultAction);
             document.removeEventListener("copy", preventDefaultAction);
             document.removeEventListener("cut", preventDefaultAction);
             document.removeEventListener("paste", preventDefaultAction);
             document.removeEventListener("dragstart", preventDefaultAction);
         };
-    }, [show]);
+    }, [show, cheatPause, isLocked, reportCheat, result.device.type]);
 
-    const SyncStatusChip = () => {
+    // หมายเหตุ: เรียกเป็นฟังก์ชัน renderSyncStatusChip() ห้ามใช้เป็น <Component /> ที่ประกาศในนี้
+    // เพราะทุกครั้งที่ re-render (timer ทุก 1 วินาที) React จะ mount ใหม่ทำให้ animation เล่นซ้ำ/กระพริบ
+    const renderSyncStatusChip = () => {
         const chipBaseStyles = {
             fontWeight: 600,
             fontSize: '0.8125rem',
@@ -414,23 +982,26 @@ export default function Show({ exam, questions, questions_count }) {
         };
 
         if (syncStatus === "synced" && pendingCount === 0) {
+            // ปกติ: เขียวนิ่ง / เพิ่งบันทึก: pulse 1.4 วินาที (2 รอบ x 0.7s)
             return (
-                <Fade in timeout={300}>
-                    <Chip
-                        size="small"
-                        icon={<CloudDoneIcon className="text-lg" />}
-                        label="บันทึกแล้ว"
-                        color="success"
-                        variant="outlined"
-                        sx={{
-                            ...chipBaseStyles,
-                            borderWidth: 1.5,
-                            '&:hover': {
-                                backgroundColor: 'rgba(46, 125, 50, 0.08)',
-                            },
-                        }}
-                    />
-                </Fade>
+                <Chip
+                    key="sync-synced"
+                    size="small"
+                    icon={<CloudDoneIcon className="text-lg" />}
+                    label="บันทึกแล้ว"
+                    color="success"
+                    variant="outlined"
+                    sx={{
+                        ...chipBaseStyles,
+                        borderWidth: 1.5,
+                        transition: 'background-color 0.3s ease',
+                        backgroundColor: justSaved ? 'rgba(46, 125, 50, 0.10)' : 'transparent',
+                        animation: justSaved ? `${savedPulse} 0.7s ease-out 2` : 'none',
+                        '&:hover': {
+                            backgroundColor: 'rgba(46, 125, 50, 0.08)',
+                        },
+                    }}
+                />
             );
         }
 
@@ -525,13 +1096,31 @@ export default function Show({ exam, questions, questions_count }) {
             );
         }
 
+        if (syncStatus === "offline") {
+            return (
+                <Fade in timeout={300}>
+                    <Chip
+                        size="small"
+                        icon={<CloudOffIcon className="text-lg" />}
+                        label={`ออฟไลน์ - เก็บในเครื่อง ${pendingCount} ข้อ`}
+                        color="warning"
+                        variant="outlined"
+                        sx={{
+                            ...chipBaseStyles,
+                            borderWidth: 1.5,
+                        }}
+                    />
+                </Fade>
+            );
+        }
+
         if (syncStatus === "error") {
             return (
                 <Fade in timeout={300}>
                     <Chip
                         size="small"
                         icon={<CloudOffIcon className="text-lg" />}
-                        label="บันทึกล้มเหลว - แตะเพื่อลองใหม่"
+                        label="ยังบันทึกไม่สำเร็จ - แตะเพื่อลองใหม่"
                         color="error"
                         variant="outlined"
                         onClick={handleRetrySync}
@@ -559,7 +1148,7 @@ export default function Show({ exam, questions, questions_count }) {
     return (
         <Box
             sx={{
-                background: `linear-gradient(180deg, ${alpha(theme.palette.primary.main, 0.03)} 0%, #f8f9fa 100%)`,
+                background: `linear-gradient(180deg, ${alpha(theme.palette.primary.main, 0.03)} 0%, ${theme.palette.background.default} 100%)`,
                 minHeight: '100vh',
                 pb: 12,
                 userSelect: "none",
@@ -567,6 +1156,11 @@ export default function Show({ exam, questions, questions_count }) {
                 WebkitTouchCallout: "none",
             }}
         >
+            {/* ชิดซ้าย เพราะนาฬิกาลอยอยู่มุมขวาบน */}
+            <Stack direction="row" sx={{ maxWidth: 700, mx: 'auto', px: 2, pt: 2 }}>
+                <ExamThemeToggle />
+            </Stack>
+
 
             <Paper
                 elevation={0}
@@ -641,8 +1235,17 @@ export default function Show({ exam, questions, questions_count }) {
                                 variant="outlined"
                                 sx={{ fontWeight: 600 }}
                             />
+                            {time_limit_minutes ? (
+                                <Chip
+                                    size="small"
+                                    label={`เวลาสอบ ${time_limit_minutes} นาที`}
+                                    color="warning"
+                                    variant="outlined"
+                                    sx={{ fontWeight: 600 }}
+                                />
+                            ) : null}
 
-                            {/* {show && <SyncStatusChip />} */}
+                            {/* {show && renderSyncStatusChip()} */}
                         </Stack>
                     </Box>
                 </Stack>
@@ -720,33 +1323,7 @@ export default function Show({ exam, questions, questions_count }) {
                                     </Box>
                                 </Box>
 
-                                <Box
-                                    sx={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: 2,
-                                        p: 2,
-                                        borderRadius: 2,
-                                        bgcolor: alpha(theme.palette.warning.main, 0.04),
-                                    }}
-                                >
-                                    <Avatar
-                                        sx={{
-                                            bgcolor: alpha(theme.palette.warning.main, 0.1),
-                                            color: 'warning.main',
-                                        }}
-                                    >
-                                        <AccessTimeIcon />
-                                    </Avatar>
-                                    <Box>
-                                        <Typography variant="caption" color="text.secondary">
-                                            ระยะเวลาสอบ
-                                        </Typography>
-                                        <Typography fontWeight={600} fontSize="0.9rem">
-                                            {exam.start_date} - {exam.end_date}
-                                        </Typography>
-                                    </Box>
-                                </Box>
+
                             </Stack>
 
                             <Divider sx={{ my: 3 }} />
@@ -765,6 +1342,7 @@ export default function Show({ exam, questions, questions_count }) {
                                         'ห้ามสลับแท็บ / เปิดหน้าต่างใหม่',
                                         'ห้ามปิดโหมดเต็มจอ',
                                         'ห้ามแบ่งหน้าจอ',
+                                        'ห้ามใช้หน้าต่างลอย / Smart Sidebar / แชทเฮด Messenger',
                                         'ห้ามเปิด Developer Tools',
                                         'ห้ามคัดลอกข้อความ',
                                         'ห้ามแคปหน้าจอ',
@@ -799,6 +1377,24 @@ export default function Show({ exam, questions, questions_count }) {
                             </Box>
 
                             <Alert
+                                severity="error"
+                                variant="outlined"
+                                icon={<WarningAmberIcon />}
+                                sx={{ mb: 2, borderRadius: 2 }}
+                            >
+                                <Typography variant="body2" fontWeight={700} sx={{ mb: 0.5 }}>
+                                    ปิดแชทเฮด (Chat Heads) ของ Messenger ทุกครั้งก่อนกดเริ่มทำข้อสอบ
+                                </Typography>
+                                <Typography variant="body2">
+                                    รวมถึงปิดหน้าต่างลอย บับเบิลแชท และ Smart Sidebar ทั้งหมด หากแตะหรือมีหน้าต่างเหล่านี้เด้งขึ้นมาระหว่างสอบ
+                                    ระบบจะนับเป็นการทุจริตทันที
+                                </Typography>
+                                <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+                                    วิธีปิด: แอป Messenger → แตะรูปโปรไฟล์ → ปิด "แชทเฮด / Bubbles" หรือ ตั้งค่าโทรศัพท์ → การแจ้งเตือน → ปิด "บับเบิล"
+                                </Typography>
+                            </Alert>
+
+                            <Alert
                                 severity="warning"
                                 variant="outlined"
                                 icon={<WarningAmberIcon />}
@@ -813,13 +1409,25 @@ export default function Show({ exam, questions, questions_count }) {
                                 โปรดอ่านกติกาให้เข้าใจก่อนเริ่มทำข้อสอบ
                             </Alert>
 
+                            {inAppBrowser && (
+                                <Alert severity="error" variant="outlined" sx={{ mb: 2, borderRadius: 2 }}>
+                                    ไม่อนุญาตให้ทำข้อสอบผ่านเบราว์เซอร์ของ Messenger หรือ LINE กรุณาเปิดลิงก์นี้ด้วย Chrome หรือ Safari
+                                </Alert>
+                            )}
+
+                            {exam_closed && (
+                                <Alert severity="warning" variant="outlined" sx={{ mb: 2, borderRadius: 2 }}>
+                                    การสอบนี้ปิดแล้ว เนื่องจากอาจารย์เผยแพร่ผลสอบไปแล้ว
+                                </Alert>
+                            )}
+
                             {/* Start Button */}
                             <Button
                                 variant="contained"
                                 size="large"
                                 fullWidth
                                 startIcon={auth?.student.status === 'banned' ? <BlockIcon /> : <PlayArrowIcon />}
-                                disabled={auth?.student.status === 'banned' || isStarting}
+                                disabled={auth?.student.status === 'banned' || isStarting || !!exam_closed || !!inAppBrowser}
                                 onClick={handleStartExam}
                                 sx={{
                                     py: 1.5,
@@ -845,51 +1453,58 @@ export default function Show({ exam, questions, questions_count }) {
                 </Fade>
             )}
 
-            {show && (
+            {show && questions && (
                 <Box sx={{ maxWidth: 700, mx: 'auto', mt: 3, px: { xs: 1.5, sm: 2 } }}>
-                    {/* Timer */}
-                    <ExamTimer
-                        hours={hours}
-                        minutes={minutes}
-                        seconds={seconds}
-                        danger={danger}
-                        totalQuestions={questions_count}
-                        answeredQuestions={answeredCount}
-                    />
-
-                    {/* Progress Bar (Mobile) */}
-                    {isMobile && (
-                        <Paper
-                            elevation={0}
-                            sx={{
-                                p: 2,
-                                mb: 2,
-                                borderRadius: 3,
-                                border: `1px solid ${theme.palette.divider}`,
-                            }}
-                        >
-                            <Stack direction="row" justifyContent="space-between" sx={{ mb: 1 }}>
-                                <Typography variant="body2" color="text.secondary">
-                                    ความคืบหน้า
-                                </Typography>
-                                <Typography variant="body2" fontWeight={600}>
-                                    {answeredCount}/{questions_count} ข้อ
+                    {/* แถบแสดงความคืบหน้าการทำข้อสอบ */}
+                    <Paper
+                        elevation={0}
+                        sx={{
+                            p: 2,
+                            mb: 2,
+                            borderRadius: 3,
+                            border: `1px solid ${theme.palette.divider}`,
+                        }}
+                    >
+                        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                            <Typography variant="body2" color="text.secondary">
+                                ความคืบหน้าการทำข้อสอบ
+                            </Typography>
+                            <Stack direction="row" spacing={1} alignItems="center">
+                                {renderSyncStatusChip()}
+                                <Typography variant="body2" fontWeight={700} color="primary.main">
+                                    ตอบแล้ว {answeredCount}/{questions_count} ข้อ
                                 </Typography>
                             </Stack>
-                            <LinearProgress
-                                variant="determinate"
-                                value={(answeredCount / questions_count) * 100}
-                                sx={{
-                                    height: 8,
-                                    borderRadius: 4,
-                                    bgcolor: alpha(theme.palette.primary.main, 0.1),
-                                }}
-                            />
-                        </Paper>
+                        </Stack>
+                        <LinearProgress
+                            variant="determinate"
+                            value={questions_count > 0 ? (answeredCount / questions_count) * 100 : 0}
+                            sx={{
+                                height: 8,
+                                borderRadius: 4,
+                                bgcolor: alpha(theme.palette.primary.main, 0.1),
+                            }}
+                        />
+                    </Paper>
+
+                    {/* Offline Alert */}
+                    {(!isOnline || syncStatus === "offline") && (
+                        <Zoom in>
+                            <Alert
+                                severity="warning"
+                                variant="outlined"
+                                icon={<CloudOffIcon />}
+                                sx={{ mb: 2, borderRadius: 3 }}
+                            >
+                                ขณะนี้ไม่ได้เชื่อมต่ออินเทอร์เน็ต ทำข้อสอบต่อได้ตามปกติ
+                                {pendingCount > 0 ? ` คำตอบ ${pendingCount} ข้อถูกเก็บไว้ในเครื่องนี้แล้ว` : ''}{' '}
+                                และจะบันทึกให้อัตโนมัติเมื่อเชื่อมต่อได้ (กรุณาอย่าล้างข้อมูลเบราว์เซอร์หรือเปลี่ยนเครื่อง)
+                            </Alert>
+                        </Zoom>
                     )}
 
                     {/* Sync Error Alert */}
-                    {syncStatus === "error" && (
+                    {isOnline && syncStatus === "error" && (
                         <Zoom in>
                             <Alert
                                 severity="error"
@@ -905,7 +1520,7 @@ export default function Show({ exam, questions, questions_count }) {
                                     borderRadius: 3,
                                 }}
                             >
-                                บันทึกคำตอบล้มเหลว มี {pendingCount} ข้อที่ยังไม่ได้บันทึก
+                                {syncErrorMessage || 'ยังบันทึกคำตอบไม่สำเร็จ'} ({pendingCount} ข้อเก็บไว้ในเครื่องแล้ว ไม่หาย)
                             </Alert>
                         </Zoom>
                     )}
@@ -948,9 +1563,10 @@ export default function Show({ exam, questions, questions_count }) {
                         </IconButton>
                     </Tooltip>
 
-                    {/* Questions */}
-                    {questions.map((q, index) => (
-                        <Fade in timeout={300 + index * 50} key={q.id}>
+                    {/* Questions (แสดงทีละข้อ) */}
+                    <Box ref={questionTopRef} sx={{ scrollMarginTop: 16 }} />
+                    {questions.map((q: any, index: number) => index !== safeIndex ? null : (
+                        <Fade in timeout={250} key={q.id}>
                             <Paper
                                 elevation={0}
                                 sx={{
@@ -1032,6 +1648,25 @@ export default function Show({ exam, questions, questions_count }) {
                                                 {q.question.description}
                                             </Typography>
                                         )}
+
+                                        {q.question.image_url && (
+                                            <Box sx={{ mt: 2 }}>
+                                                <Box
+                                                    component="img"
+                                                    src={q.question.image_url}
+                                                    alt={`รูปประกอบคำถามข้อที่ ${index + 1}`}
+                                                    sx={{
+                                                        maxHeight: 320,
+                                                        maxWidth: "100%",
+                                                        objectFit: "contain",
+                                                        borderRadius: 2,
+                                                        // รูปพื้นโปร่งใสมักมีตัวอักษรสีดำ ต้องมีพื้นขาวทุกธีมจึงจะอ่านได้
+                                                        bgcolor: '#fff',
+                                                        border: `1px solid ${theme.palette.divider}`,
+                                                    }}
+                                                />
+                                            </Box>
+                                        )}
                                     </Box>
 
                                     {/* Answered indicator */}
@@ -1051,10 +1686,10 @@ export default function Show({ exam, questions, questions_count }) {
                                 {q.question.question_type === "choice" && (
                                     <RadioGroup
                                         value={answers[q.id] || ""}
-                                        onChange={(e) => handleAnswerChange(q.id, e.target.value)}
+                                        onChange={(e) => handleAnswerChange(q.id, e.target.value, 100)}
                                     >
                                         <Stack spacing={1}>
-                                            {q.question.choices.map(c => (
+                                            {q.question.choices.map((c, cIndex: number) => (
                                                 <Paper
                                                     key={c.id}
                                                     elevation={0}
@@ -1066,7 +1701,7 @@ export default function Show({ exam, questions, questions_count }) {
                                                             : theme.palette.divider
                                                             }`,
                                                         bgcolor: answers[q.id] === c.id
-                                                            ? alpha(theme.palette.primary.main, 0.04)
+                                                            ? alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.16 : 0.04)
                                                             : 'transparent',
                                                         transition: 'all 0.2s ease',
                                                         '&:hover': {
@@ -1091,6 +1726,9 @@ export default function Show({ exam, questions, questions_count }) {
                                                                     fontWeight: answers[q.id] === c.id ? 600 : 400,
                                                                 }}
                                                             >
+                                                                <Box component="span" sx={{ fontWeight: 600, mr: 1, color: 'text.secondary' }}>
+                                                                    {choiceLabel(cIndex)}.
+                                                                </Box>
                                                                 {c.choice_text}
                                                             </Typography>
                                                         }
@@ -1133,6 +1771,70 @@ export default function Show({ exam, questions, questions_count }) {
                             </Paper>
                         </Fade>
                     ))}
+
+                    {/* ปุ่มเลื่อนข้อ + ตารางเลขข้อ */}
+                    {totalQuestions > 0 && (
+                        <Paper
+                            elevation={0}
+                            sx={{ p: 2, mb: 2, borderRadius: 3, border: `1px solid ${theme.palette.divider}` }}
+                        >
+                            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
+                                <Button
+                                    variant="outlined"
+                                    startIcon={<NavigateBeforeIcon />}
+                                    disabled={safeIndex === 0}
+                                    onClick={() => goToQuestion(safeIndex - 1)}
+                                    sx={{ borderRadius: 2, flex: 1 }}
+                                >
+                                    ข้อก่อนหน้า
+                                </Button>
+                                <Typography variant="body2" fontWeight={700} sx={{ px: 1, whiteSpace: 'nowrap' }}>
+                                    ข้อ {safeIndex + 1} / {totalQuestions}
+                                </Typography>
+                                <Button
+                                    variant="contained"
+                                    endIcon={<NavigateNextIcon />}
+                                    disabled={safeIndex >= totalQuestions - 1}
+                                    onClick={() => goToQuestion(safeIndex + 1)}
+                                    sx={{ borderRadius: 2, flex: 1, boxShadow: 'none' }}
+                                >
+                                    ข้อถัดไป
+                                </Button>
+                            </Stack>
+
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+                                แตะเลขข้อเพื่อไปยังข้อนั้น (สีเขียว = ตอบแล้ว)
+                            </Typography>
+                            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+                                {questions.map((q: any, i: number) => {
+                                    const value = (answers as Record<string, any>)[q.id];
+                                    const answered = !!(value && value.toString().trim() !== '');
+                                    const current = i === safeIndex;
+                                    return (
+                                        <Button
+                                            key={q.id}
+                                            size="small"
+                                            onClick={() => goToQuestion(i)}
+                                            variant={current ? 'contained' : 'outlined'}
+                                            color={answered ? 'success' : current ? 'primary' : 'inherit'}
+                                            sx={{
+                                                minWidth: 40,
+                                                height: 36,
+                                                p: 0,
+                                                borderRadius: 1.5,
+                                                fontWeight: 700,
+                                                boxShadow: 'none',
+                                                borderColor: answered || current ? undefined : theme.palette.divider,
+                                                bgcolor: answered && !current ? alpha(theme.palette.success.main, 0.08) : undefined,
+                                            }}
+                                        >
+                                            {i + 1}
+                                        </Button>
+                                    );
+                                })}
+                            </Box>
+                        </Paper>
+                    )}
 
                     {/* Errors */}
                     {errors.not_complete && (
@@ -1332,6 +2034,70 @@ export default function Show({ exam, questions, questions_count }) {
             </Backdrop>
 
 
+            <InAppBrowserGuard kind={inAppBrowser} />
+
+            {/* ม่านดำบดบังข้อสอบเมื่อหน้าสอบเสีย focus */}
+            {show && curtain && (
+                <Box
+                    role="alert"
+                    sx={{
+                        position: 'fixed',
+                        inset: 0,
+                        zIndex: 11100,
+                        bgcolor: 'rgba(0, 0, 0, 0.94)',
+                        backdropFilter: 'blur(24px)',
+                        WebkitBackdropFilter: 'blur(24px)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        textAlign: 'center',
+                        color: '#fff',
+                        p: 3,
+                        userSelect: 'none',
+                    }}
+                >
+                    <VisibilityOffIcon sx={{ fontSize: 56, mb: 2, opacity: 0.85 }} />
+                    <Typography variant="h6" fontWeight={700} sx={{ mb: 1 }}>
+                        ซ่อนข้อสอบชั่วคราว
+                    </Typography>
+                    <Typography variant="body2" sx={{ opacity: 0.8, maxWidth: 360 }}>
+                        หน้าสอบไม่ได้อยู่ในโฟกัส กรุณาปิดแชทเฮด / หน้าต่างลอย แล้วแตะที่หน้าจอนี้เพื่อกลับมาทำข้อสอบ
+                    </Typography>
+                </Box>
+            )}
+
+            {show && deadlineMs !== null && timeLeft !== null && (
+                <ExamTimer
+                    hours={hours}
+                    minutes={minutes}
+                    seconds={seconds}
+                    danger={danger}
+                    totalQuestions={questions_count}
+                    answeredQuestions={answeredCount}
+                />
+            )}
+
+            <Snackbar
+                open={!!submitIssue}
+                anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+            >
+                <Alert severity="warning" variant="filled" sx={{ width: '100%' }}>
+                    {submitIssue}
+                </Alert>
+            </Snackbar>
+
+            <Snackbar
+                open={!!extensionNotice}
+                autoHideDuration={6000}
+                onClose={() => setExtensionNotice(null)}
+                anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+            >
+                <Alert severity="info" variant="filled" onClose={() => setExtensionNotice(null)} sx={{ width: '100%' }}>
+                    {extensionNotice}
+                </Alert>
+            </Snackbar>
+
             <Backdrop
                 open={cheatPause}
                 sx={{
@@ -1399,7 +2165,7 @@ export default function Show({ exam, questions, questions_count }) {
                                 textAlign: 'left',
                             }}
                         >
-                            คุณได้ละเมิดกติกาการสอบ ระบบได้แจ้งครูเรียบร้อยแล้ว
+                            คุณได้ละเมิดกติกาการสอบ ({cheatReasonText(lastCheatReason)}) ระบบได้บันทึกประวัติและแจ้งครูคุมสอบเรียบร้อยแล้ว
                         </Alert>
 
                         <Paper

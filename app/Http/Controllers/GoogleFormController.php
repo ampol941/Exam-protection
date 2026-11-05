@@ -3,245 +3,419 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
-use Google\Client;
-use Google\Service\Forms;
-use Google\Service\Oauth2;
+use Illuminate\Support\Facades\Http;
 
 class GoogleFormController extends Controller
 {
-private function client()
-{
-    $client = new Client();
-    $client->setClientId(config('services.google.client_id'));
-    $client->setClientSecret(config('services.google.client_secret'));
-    $client->setRedirectUri(config('services.google.redirect'));
-    $client->setScopes([
-        'https://www.googleapis.com/auth/forms.body.readonly',
-        'https://www.googleapis.com/auth/userinfo.email',
-        'https://www.googleapis.com/auth/userinfo.profile',
-    ]);
-    $client->setAccessType('offline');
-    $client->setPrompt('select_account');
-    return $client;
-}
-
-    public function auth(Request $request)
+    public function import(Request $request)
     {
-        $redirectTo = $request->query('redirect_to');
-        if ($redirectTo && $this->isValidRedirectUrl($redirectTo)) {
-            session(['google_redirect_to' => $redirectTo]);
-        }
+        $rawInput = trim((string) ($request->query('url') ?? $request->input('url') ?? $request->input('input') ?? ''));
 
-        $client = $this->client();
-        return redirect($client->createAuthUrl());
-    }
-
-    public function callback(Request $request)
-    {
-        if ($request->has('error')) {
-            return redirect(session('google_redirect_to', '/'))
-                ->with('error', 'การเชื่อมต่อ Google ถูกยกเลิก');
-        }
-
-        $client = $this->client();
-        $token = $client->fetchAccessTokenWithAuthCode($request->code);
-
-        if (isset($token['error'])) {
-            return redirect(session('google_redirect_to', '/'))
-                ->with('error', 'เกิดข้อผิดพลาดในการเชื่อมต่อ Google');
-        }
-
-        session(['google_token' => $token]);
-
-        $client->setAccessToken($token);
-        $oauth2 = new Oauth2($client);
-        $userInfo = $oauth2->userinfo->get();
-
-        session([
-            'google_user' => [
-                'email' => $userInfo->getEmail(),
-                'name' => $userInfo->getName(),
-                'picture' => $userInfo->getPicture(),
-            ]
-        ]);
-
-        $redirectTo = session('google_redirect_to', '/');
-        session()->forget('google_redirect_to');
-
-        return redirect($redirectTo)->with('success', 'เชื่อมต่อ Google สำเร็จ');
-    }
-
-    public function checkSession()
-    {
-        $token = session('google_token');
-        $user = session('google_user');
-
-        if (!$token || !$user) {
+        if ($rawInput === '') {
             return response()->json([
-                'authenticated' => false,
-                'user' => null,
-            ]);
+                'error' => 'กรุณาวางลิงก์ Google Form หรือรหัสแบบฟอร์ม',
+            ], 422);
         }
 
-        $client = $this->client();
-        $client->setAccessToken($token);
-
-        if ($client->isAccessTokenExpired()) {
-
-            if (isset($token['refresh_token'])) {
-                try {
-                    $newToken = $client->fetchAccessTokenWithRefreshToken($token['refresh_token']);
-                    session(['google_token' => $newToken]);
-                } catch (\Exception $e) {
-                    $this->clearGoogleSession();
-                    return response()->json([
-                        'authenticated' => false,
-                        'user' => null,
-                    ]);
-                }
-            } else {
-                $this->clearGoogleSession();
-                return response()->json([
-                    'authenticated' => false,
-                    'user' => null,
-                ]);
-            }
-        }
-
-        return response()->json([
-            'authenticated' => true,
-            'user' => $user,
-        ]);
+        return $this->processFormImport($rawInput);
     }
 
-    public function logout()
+    public function getForm($formId = null)
     {
-        $this->clearGoogleSession();
+        $rawInput = trim((string) (request()->query('url') ?? request()->input('url') ?? $formId ?? ''));
 
-        return response()->json([
-            'success' => true,
-            'message' => 'ออกจากระบบ Google สำเร็จ',
-        ]);
-    }
-
-    public function getForm($formId)
-    {
-        $token = session('google_token');
-
-        if (!$token) {
+        if ($rawInput === '' || $rawInput === 'import') {
             return response()->json([
-                'error' => 'กรุณาเชื่อมต่อบัญชี Google ก่อน',
-                'authenticated' => false,
-            ], 401);
+                'error' => 'กรุณาวางลิงก์ Google Form หรือรหัสแบบฟอร์ม',
+            ], 422);
         }
 
-        $client = $this->client();
-        $client->setAccessToken($token);
+        return $this->processFormImport($rawInput);
+    }
 
-        if ($client->isAccessTokenExpired()) {
-            if (isset($token['refresh_token'])) {
-                try {
-                    $newToken = $client->fetchAccessTokenWithRefreshToken($token['refresh_token']);
-                    session(['google_token' => $newToken]);
-                    $client->setAccessToken($newToken);
-                } catch (\Exception $e) {
-                    $this->clearGoogleSession();
-                    return response()->json([
-                        'error' => 'Session หมดอายุ กรุณาเชื่อมต่อใหม่',
-                        'authenticated' => false,
-                    ], 401);
-                }
-            } else {
-                $this->clearGoogleSession();
-                return response()->json([
-                    'error' => 'Session หมดอายุ กรุณาเชื่อมต่อใหม่',
-                    'authenticated' => false,
-                ], 401);
-            }
+    private function processFormImport(string $rawInput)
+    {
+        $resolved = $this->resolveFormTarget($rawInput);
+
+        if (!$resolved) {
+            return response()->json([
+                'error' => 'รูปแบบลิงก์หรือรหัส Google Form ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง',
+            ], 422);
         }
 
+        // ดึงข้อมูลจากหน้าเว็บสาธารณะของ Google Form
         try {
-            $service = new Forms($client);
-            $form = $service->forms->get($formId);
+            $html = $this->fetchPublicFormHtml($resolved['public_url']);
 
-            return response()->json($this->parseForm($form));
-        } catch (\Google\Service\Exception $e) {
-            $statusCode = $e->getCode();
-
-            if ($statusCode === 404) {
+            if ($html === null) {
                 return response()->json([
-                    'error' => 'ไม่พบแบบฟอร์มนี้',
-                ], 404);
+                    'error' => 'ไม่สามารถเปิดลิงก์ Google Form นี้ได้ กรุณาตรวจสอบลิงก์หรือการเชื่อมต่ออินเทอร์เน็ต',
+                ], 400);
             }
 
-            if ($statusCode === 403) {
-                return response()->json([
-                    'error' => 'ไม่มีสิทธิ์เข้าถึงแบบฟอร์มนี้',
-                ], 403);
-            }
-
-            return response()->json([
-                'error' => 'เกิดข้อผิดพลาดในการดึงข้อมูล',
-            ], 500);
-        }
-    }
-
-    private function parseForm($form)
-    {
-        $data = [
-            'title' => $form->getInfo()->getTitle(),
-            'description' => $form->getInfo()->getDescription(),
-            'questions' => []
-        ];
-
-        foreach ($form->getItems() as $item) {
-            if (!$item->getQuestionItem()) continue;
-
-            $q = $item->getQuestionItem()->getQuestion();
-
-            $question = [
-                'title' => $item->getTitle(),
-                'required' => $q->getRequired(),
-                'points' => optional($q->getGrading())->getPointValue(),
-                'type' => null,
-                'options' => [],
-                'correct_answers' => []
-            ];
-
-            if ($choice = $q->getChoiceQuestion()) {
-                $question['type'] = $choice->getType();
-
-                foreach ($choice->getOptions() as $opt) {
-                    $question['options'][] = $opt->getValue();
-                }
-
-                if ($q->getGrading() && $q->getGrading()->getCorrectAnswers()) {
-                    foreach ($q->getGrading()->getCorrectAnswers()->getAnswers() as $ans) {
-                        $question['correct_answers'][] = $ans->getValue();
+            // กรณีลิงก์สั้น forms.gle มีลิงก์ไปยัง docs.google.com/forms อยู่ในเนื้อหา HTML หรือรีไดเรกต์ไปที่ /edit
+            if (!str_contains($html, 'FB_PUBLIC_LOAD_DATA_')) {
+                if (preg_match('/https:\/\/docs\.google\.com\/forms\/[^\s"\'<>]+/i', $html, $docMatch)) {
+                    $nestedTarget = $this->resolveFormTarget(html_entity_decode($docMatch[0], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                    if ($nestedTarget && $nestedTarget['public_url'] !== $resolved['public_url']) {
+                        $html2 = $this->fetchPublicFormHtml($nestedTarget['public_url']);
+                        if ($html2 !== null) {
+                            $html = $html2;
+                        }
                     }
                 }
             }
 
-            $data['questions'][] = $question;
-        }
+            $parsed = $this->parsePublicFormHtml($html);
 
-        return $data;
+            if (!$parsed || empty($parsed['questions'])) {
+                if (str_contains($html, 'accounts.google.com/ServiceLogin') && !str_contains($html, 'FB_PUBLIC_LOAD_DATA_')) {
+                    return response()->json([
+                        'error' => 'แบบฟอร์มนี้จำกัดสิทธิ์การเข้าถึง กรุณาเปิดการแชร์ของ Google Form เป็นสาธารณะ (ทุกคนที่มีลิงก์)',
+                    ], 403);
+                }
+
+                return response()->json([
+                    'error' => 'ไม่พบข้อคำถามในแบบฟอร์มนี้ หรือแบบฟอร์มปิดรับคำตอบแล้ว',
+                ], 422);
+            }
+
+            return response()->json($parsed);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Google Form import failed: ' . $e->getMessage(), ['exception' => $e]);
+
+            $detail = config('app.debug') ? ': ' . $e->getMessage() : ' กรุณาตรวจสอบลิงก์แล้วลองใหม่อีกครั้ง';
+
+            return response()->json([
+                'error' => 'เกิดข้อผิดพลาดในการดึงข้อมูลจากลิงก์ Google Form' . $detail,
+            ], 500);
+        }
     }
 
-    private function clearGoogleSession()
+    private function fetchPublicFormHtml(string $url): ?string
     {
-        session()->forget(['google_token', 'google_user', 'google_redirect_to']);
-    }
+        $response = Http::withHeaders([
+            'User-Agent' => 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language' => 'th,en-US;q=0.9,en;q=0.8',
+        ])
+            ->timeout(25)
+            ->withOptions([
+                'allow_redirects' => [
+                    'max' => 10,
+                    'strict' => false,
+                    'referer' => true,
+                    'track_redirects' => true,
+                ],
+            ])
+            ->get($url);
 
-    private function isValidRedirectUrl($url)
-    {
-        if (str_starts_with($url, '/') && !str_starts_with($url, '//')) {
-            return true;
+        if (!$response->successful()) {
+            return null;
         }
 
-        $parsedUrl = parse_url($url);
-        $appHost = parse_url(config('app.url'), PHP_URL_HOST);
+        return $response->body();
+    }
 
-        return isset($parsedUrl['host']) && $parsedUrl['host'] === $appHost;
+    /**
+     * แปลงค่าที่ผู้ใช้กรอก (URL เต็ม, forms.gle, ลิงก์ edit, ลิงก์ viewform, หรือ Form ID)
+     */
+    private function resolveFormTarget(string $input): ?array
+    {
+        $trimmed = trim($input);
+
+        // 1. ลิงก์สั้น forms.gle
+        if (preg_match('/https?:\/\/forms\.gle\/[a-zA-Z0-9_-]+/i', $trimmed, $matches)) {
+            return [
+                'public_url' => $matches[0],
+            ];
+        }
+
+        if (preg_match('/^forms\.gle\/[a-zA-Z0-9_-]+/i', $trimmed, $matches)) {
+            return [
+                'public_url' => 'https://' . $matches[0],
+            ];
+        }
+
+        // 2. ลิงก์แบบ /forms/d/e/{publishedId}/...
+        if (preg_match('/\/forms\/(?:u\/\d+\/)?d\/e\/([a-zA-Z0-9_-]{15,100})/i', $trimmed, $matches)) {
+            $pubId = $matches[1];
+
+            return [
+                'public_url' => "https://docs.google.com/forms/d/e/{$pubId}/viewform",
+            ];
+        }
+
+        // 3. ลิงก์แบบ /forms/d/{formId}/... (เช่น /edit หรือ /viewform)
+        if (preg_match('/\/forms\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]{15,100})/i', $trimmed, $matches)) {
+            $formId = $matches[1];
+
+            return [
+                'public_url' => "https://docs.google.com/forms/d/{$formId}/viewform",
+            ];
+        }
+
+        // 4. กรณีวางเฉพาะรหัส ID ล้วนๆ
+        if (preg_match('/^[a-zA-Z0-9_-]{15,100}$/', $trimmed)) {
+            if (str_starts_with($trimmed, '1FAIpQL')) {
+                return [
+                    'public_url' => "https://docs.google.com/forms/d/e/{$trimmed}/viewform",
+                ];
+            }
+
+            return [
+                'public_url' => "https://docs.google.com/forms/d/{$trimmed}/viewform",
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * แกะข้อมูลคำถามจากตัวแปร FB_PUBLIC_LOAD_DATA_ ในหน้า HTML ของ Google Form สาธารณะ
+     */
+    private function parsePublicFormHtml(string $html): ?array
+    {
+        $loadData = $this->extractPublicLoadData($html);
+        if (!is_array($loadData)) {
+            return null;
+        }
+
+        $title = $loadData[1][8] ?? $loadData[3] ?? '';
+        $description = $loadData[1][0] ?? '';
+
+        if (!$title && preg_match('/<meta\s+property=["\']og:title["\']\s+content=["\']([^"\']+)["\']/i', $html, $m)) {
+            $title = html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        }
+
+        $items = $loadData[1][1] ?? [];
+        if (!is_array($items)) {
+            return null;
+        }
+
+        $itemImages = $this->extractQuestionImagesFromHtml($html, $items);
+
+        $questions = [];
+
+        foreach ($items as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+
+            $itemId = $item[0] ?? null;
+            $itemTitle = trim((string) ($item[1] ?? ''));
+            $itemDescription = trim((string) ($item[2] ?? ''));
+            $itemType = $item[3] ?? null;
+            $questionMetaList = $item[4] ?? null;
+
+            if (!is_array($questionMetaList) || !isset($questionMetaList[0]) || !is_array($questionMetaList[0])) {
+                continue;
+            }
+
+            $qMeta = $questionMetaList[0];
+            $isRequired = !empty($qMeta[2]) && (int) $qMeta[2] === 1;
+
+            $points = 1;
+            if (preg_match('/[\(\[]\s*(\d+(?:\.\d+)?)\s*(?:คะแนน|แต้ม|points?|pts?)\s*[\)\]]/iu', $itemTitle, $pm)) {
+                $parsedPoint = (float) $pm[1];
+                if ($parsedPoint > 0) {
+                    $points = $parsedPoint;
+                }
+            }
+
+            $imageUrl = ($itemId !== null && isset($itemImages[$itemId])) ? $itemImages[$itemId] : null;
+
+            if (in_array($itemType, [2, 3, 4, 5], true)) {
+                $rawOptions = $qMeta[1] ?? [];
+                if (!is_array($rawOptions)) {
+                    continue;
+                }
+
+                $options = [];
+                foreach ($rawOptions as $opt) {
+                    if (!is_array($opt)) {
+                        continue;
+                    }
+                    $optText = trim((string) ($opt[0] ?? ''));
+                    $isOtherOption = !empty($opt[4]) && (int) $opt[4] === 1;
+                    if ($optText === '' && $isOtherOption) {
+                        continue;
+                    }
+                    if ($optText !== '') {
+                        $options[] = $optText;
+                    }
+                }
+
+                if (count($options) === 1) {
+                    $options[] = 'ตัวเลือกที่ 2';
+                }
+
+                if (count($options) < 2) {
+                    continue;
+                }
+
+                $questions[] = [
+                    'title' => $itemTitle !== '' ? $itemTitle : 'คำถามไม่มีชื่อ',
+                    'description' => $itemDescription,
+                    'image_url' => $imageUrl,
+                    'required' => $isRequired,
+                    'points' => $points,
+                    'question_type' => 'choice',
+                    'type' => 'RADIO',
+                    'options' => array_slice($options, 0, 10),
+                    'correct_answers' => [],
+                    'question_answer' => null,
+                ];
+            } elseif ($itemType === 7) {
+                foreach ($questionMetaList as $subQ) {
+                    if (!is_array($subQ)) {
+                        continue;
+                    }
+                    $rawOptions = $subQ[1] ?? [];
+                    $rowLabel = trim((string) ($subQ[3][0] ?? ''));
+                    $options = [];
+                    if (is_array($rawOptions)) {
+                        foreach ($rawOptions as $opt) {
+                            $optText = trim((string) ($opt[0] ?? ''));
+                            if ($optText !== '') {
+                                $options[] = $optText;
+                            }
+                        }
+                    }
+                    if (count($options) >= 2) {
+                        $fullRowTitle = ($itemTitle && $rowLabel) ? "{$itemTitle} ({$rowLabel})" : ($rowLabel ?: $itemTitle ?: 'คำถามไม่มีชื่อ');
+                        $questions[] = [
+                            'title' => $fullRowTitle,
+                            'description' => $itemDescription,
+                            'image_url' => $imageUrl,
+                            'required' => !empty($subQ[2]) && (int) $subQ[2] === 1,
+                            'points' => $points,
+                            'question_type' => 'choice',
+                            'type' => 'RADIO',
+                            'options' => array_slice($options, 0, 10),
+                            'correct_answers' => [],
+                            'question_answer' => null,
+                        ];
+                    }
+                }
+            } elseif (in_array($itemType, [0, 1], true)) {
+                $questions[] = [
+                    'title' => $itemTitle !== '' ? $itemTitle : 'คำถามไม่มีชื่อ',
+                    'description' => $itemDescription,
+                    'image_url' => $imageUrl,
+                    'required' => $isRequired,
+                    'points' => $points,
+                    'question_type' => 'answer',
+                    'type' => $itemType === 1 ? 'PARAGRAPH' : 'SHORT_ANSWER',
+                    'options' => [],
+                    'correct_answers' => [],
+                    'question_answer' => '',
+                ];
+            }
+        }
+
+        return [
+            'title' => trim((string) $title),
+            'description' => trim((string) $description),
+            'source' => 'public_link',
+            'questions' => $questions,
+        ];
+    }
+
+    private function extractPublicLoadData(string $html): ?array
+    {
+        $pos = strpos($html, 'FB_PUBLIC_LOAD_DATA_');
+        if ($pos === false) {
+            return null;
+        }
+
+        $startBracket = strpos($html, '[', $pos);
+        if ($startBracket === false) {
+            return null;
+        }
+
+        $len = strlen($html);
+        $depth = 0;
+        $inString = false;
+        $escape = false;
+        $endBracket = null;
+
+        for ($i = $startBracket; $i < $len; $i++) {
+            $ch = $html[$i];
+
+            if ($escape) {
+                $escape = false;
+                continue;
+            }
+
+            if ($ch === '\\' && $inString) {
+                $escape = true;
+                continue;
+            }
+
+            if ($ch === '"') {
+                $inString = !$inString;
+                continue;
+            }
+
+            if (!$inString) {
+                if ($ch === '[') {
+                    $depth++;
+                } elseif ($ch === ']') {
+                    $depth--;
+                    if ($depth === 0) {
+                        $endBracket = $i;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if ($endBracket === null) {
+            return null;
+        }
+
+        $jsonStr = substr($html, $startBracket, $endBracket - $startBracket + 1);
+        $decoded = json_decode($jsonStr, true);
+
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    private function extractQuestionImagesFromHtml(string $html, array $items): array
+    {
+        $images = [];
+        $itemIds = [];
+
+        foreach ($items as $item) {
+            if (is_array($item) && isset($item[0])) {
+                $itemIds[] = $item[0];
+            }
+        }
+
+        $positions = [];
+        foreach ($itemIds as $id) {
+            $needle = '[' . $id . ',';
+            $pos = strpos($html, $needle);
+            if ($pos !== false) {
+                $positions[$id] = $pos;
+            }
+        }
+
+        asort($positions);
+        $orderedIds = array_keys($positions);
+        $count = count($orderedIds);
+
+        for ($i = 0; $i < $count; $i++) {
+            $id = $orderedIds[$i];
+            $start = $positions[$id];
+            $end = ($i + 1 < $count) ? $positions[$orderedIds[$i + 1]] : min(strlen($html), $start + 15000);
+            $chunk = substr($html, $start, $end - $start);
+
+            if (preg_match('/https:\/\/lh[0-9]*\.googleusercontent\.com\/[a-zA-Z0-9_\-\/\=\?\&\%\.]+/i', $chunk, $m)) {
+                $images[$id] = html_entity_decode($m[0], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            }
+        }
+
+        return $images;
     }
 }

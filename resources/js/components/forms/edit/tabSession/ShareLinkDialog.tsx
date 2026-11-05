@@ -2,6 +2,7 @@ import {
     Dialog,
     DialogTitle,
     DialogContent,
+    DialogActions,
     Stack,
     Typography,
     TextField,
@@ -11,24 +12,48 @@ import {
     Snackbar,
     Alert,
     Slide,
+    Button,
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import MonitorIcon from "@mui/icons-material/Monitor";
+import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { QRCodeSVG } from "qrcode.react";
 import { useState, forwardRef } from "react";
-const SlideTransition = forwardRef(function Transition(props, ref) {
+import { Link } from "@inertiajs/react";
+
+const SlideTransition = forwardRef(function Transition(props: any, ref: any) {
     return <Slide direction="up" ref={ref} {...props} />;
 });
 
-export default function ShareLinkDialog({ open, onClose, link, title }) {
+export default function ShareLinkDialog({ open, onClose, link, title, monitorUrl }: any) {
     const [copied, setCopied] = useState(false);
 
+    const fallbackCopy = (text: string) => {
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.style.position = "fixed";
+        textarea.style.top = "-1000px";
+        textarea.style.left = "-1000px";
+        document.body.appendChild(textarea);
+        textarea.select();
+        textarea.setSelectionRange(0, 99999);
+        document.execCommand("copy");
+        document.body.removeChild(textarea);
+        setCopied(true);
+    };
+
     const handleCopy = async () => {
+        if (!link) return;
         try {
-            await navigator.clipboard.writeText(link);
-            setCopied(true);
-        } catch (err) {
-            console.error("Failed to copy:", err);
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(link);
+                setCopied(true);
+            } else {
+                fallbackCopy(link);
+            }
+        } catch {
+            fallbackCopy(link);
         }
     };
 
@@ -38,27 +63,27 @@ export default function ShareLinkDialog({ open, onClose, link, title }) {
                 open={open}
                 onClose={onClose}
                 fullWidth
-                maxWidth="md"
+                maxWidth="sm"
                 TransitionComponent={SlideTransition}
                 PaperProps={{
                     sx: {
                         borderRadius: { xs: 0, sm: 3 },
                         m: { xs: 0, sm: 2 },
-                        position: { xs: 'fixed', sm: 'relative' },
-                        bottom: { xs: 0, sm: 'auto' },
-                        maxHeight: { xs: '80vh', sm: 'calc(100% - 64px)' },
-                        width: { xs: '100%', sm: '100%' },  // auto → 100%
+                        position: { xs: "fixed", sm: "relative" },
+                        bottom: { xs: 0, sm: "auto" },
+                        maxHeight: { xs: "85vh", sm: "calc(100% - 64px)" },
+                        width: { xs: "100%", sm: "100%" },
                     },
                 }}
             >
-                <DialogTitle sx={{ m: 0, p: 2, fontWeight: 600 }}>
-                    แชร์ลิงก์เข้าสอบ
+                <DialogTitle sx={{ m: 0, p: 2.5, fontWeight: 700 }}>
+                    แชร์ลิงก์สำหรับผู้เข้าสอบ
                     <IconButton
                         onClick={onClose}
                         sx={{
                             position: "absolute",
-                            right: 8,
-                            top: 8,
+                            right: 12,
+                            top: 12,
                             color: "grey.500",
                         }}
                     >
@@ -67,57 +92,49 @@ export default function ShareLinkDialog({ open, onClose, link, title }) {
                 </DialogTitle>
 
                 <DialogContent dividers>
-                    <Stack spacing={3} alignItems="center" sx={{ py: 2 }}>
-
+                    <Stack spacing={2.5} alignItems="center" sx={{ py: 1 }}>
                         <Typography
-                            variant="subtitle1"
-                            sx={{ fontWeight: 500, textAlign: "center" }}
+                            variant="h6"
+                            sx={{ fontWeight: 600, textAlign: "center", color: "primary.main" }}
                         >
                             {title}
                         </Typography>
 
-
                         <Box
                             sx={{
-                                p: 2,
+                                p: 2.5,
                                 bgcolor: "#fff",
-                                borderRadius: 2,
+                                borderRadius: 3,
                                 border: "1px solid #e0e0e0",
+                                boxShadow: "0 4px 16px rgba(0,0,0,0.06)",
                                 display: "flex",
                                 justifyContent: "center",
                                 alignItems: "center",
                             }}
                         >
-                            <QRCodeSVG
-                                value={link}
-                                size={240}
-                                level="H"
-                                includeMargin={false}
-                            />
+                            {link && (
+                                <QRCodeSVG
+                                    value={link}
+                                    size={220}
+                                    level="H"
+                                    includeMargin={false}
+                                />
+                            )}
                         </Box>
 
-                        <Typography
-                            variant="body2"
-                            color="text.secondary"
-                            textAlign="center"
-                        >
-                            สแกน QR Code หรือคัดลอกลิงก์ด้านล่าง
+                        <Typography variant="body2" color="text.secondary" textAlign="center">
+                            ให้ผู้เข้าสอบสแกน QR Code หรือส่งลิงก์ด้านล่างเพื่อเข้าทำข้อสอบในระบบทันที
                         </Typography>
-
 
                         <TextField
                             fullWidth
                             size="small"
-                            value={link}
+                            value={link || ""}
                             InputProps={{
                                 readOnly: true,
                                 endAdornment: (
                                     <InputAdornment position="end">
-                                        <IconButton
-                                            onClick={handleCopy}
-                                            edge="end"
-                                            color="primary"
-                                        >
+                                        <IconButton onClick={handleCopy} edge="end" color="primary">
                                             <ContentCopyIcon />
                                         </IconButton>
                                     </InputAdornment>
@@ -125,29 +142,70 @@ export default function ShareLinkDialog({ open, onClose, link, title }) {
                                 sx: {
                                     borderRadius: 2,
                                     bgcolor: "#f5f5f5",
-                                    fontSize: "0.85rem",
+                                    fontSize: "0.9rem",
                                 },
                             }}
                         />
+
+                        <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ width: "100%" }}>
+                            <Button
+                                fullWidth
+                                variant="contained"
+                                startIcon={<ContentCopyIcon />}
+                                onClick={handleCopy}
+                                sx={{ borderRadius: 2, py: 1.1, fontWeight: 600 }}
+                            >
+                                คัดลอกลิงก์สอบ
+                            </Button>
+
+                            {link && (
+                                <Button
+                                    fullWidth
+                                    variant="outlined"
+                                    startIcon={<OpenInNewIcon />}
+                                    component="a"
+                                    href={link}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    sx={{ borderRadius: 2, py: 1.1, fontWeight: 600 }}
+                                >
+                                    เปิดหน้าเข้าสอบ
+                                </Button>
+                            )}
+                        </Stack>
                     </Stack>
                 </DialogContent>
-            </Dialog >
 
-            < Snackbar
+                <DialogActions sx={{ px: 3, py: 2, justifyContent: "space-between" }}>
+                    <Button onClick={onClose} color="inherit" sx={{ borderRadius: 2 }}>
+                        ปิดหน้าต่าง
+                    </Button>
+
+                    {monitorUrl && (
+                        <Button
+                            component={Link}
+                            href={monitorUrl}
+                            variant="contained"
+                            color="warning"
+                            startIcon={<MonitorIcon />}
+                            sx={{ borderRadius: 2, fontWeight: 600 }}
+                        >
+                            ไปที่หน้าคุมสอบ (Monitor)
+                        </Button>
+                    )}
+                </DialogActions>
+            </Dialog>
+
+            <Snackbar
                 open={copied}
-                autoHideDuration={2000}
-                onClose={() => setCopied(false)
-                }
+                autoHideDuration={2500}
+                onClose={() => setCopied(false)}
                 anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
             >
-                <Alert
-                    severity="success"
-                    variant="filled"
-                    onClose={() => setCopied(false)}
-                >
-                    คัดลอกลิงก์แล้ว!
+                <Alert severity="success" variant="filled" onClose={() => setCopied(false)}>
+                    คัดลอกลิงก์เข้าสอบเรียบร้อยแล้ว!
                 </Alert>
-            </Snackbar >
+            </Snackbar>
         </>
     );
 }

@@ -29,7 +29,7 @@ yarn-error.log
 .env.prod
 .env.*
 !.env.example
-.env.local
-.env.prod
-.env.*
-!.env.example
+
+# ไฟล์ที่ผู้ใช้อัปโหลด (รูปข้อสอบ)
+/public/uploads/*
+!/public/uploads/.gitkeep
