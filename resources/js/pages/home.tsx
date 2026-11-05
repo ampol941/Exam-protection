@@ -777,7 +777,7 @@ export default function LandingPage() {
                                 <br />
                                 กรุณาติดต่อทีมงานได้ที่ไลน์
                                 <br />
-                                <strong>ffken1</strong>
+                                <strong>ampolexe</strong>
                             </Typography>
                         </Grid>
                     </Grid>

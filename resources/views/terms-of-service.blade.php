@@ -141,7 +141,7 @@
     <p>
         หากมีข้อสงสัยเกี่ยวกับข้อตกลงการใช้งานนี้ กรุณาติดต่อ
         <br>
-        <strong>อีเมล:</strong> chiramyxaphl2@gmail.com
+        <strong>LINE ID:</strong> ampolexe
     </p>
 
     {{-- การ์ดด้านล่างสุดสำหรับย้อนกลับหน้าหลัก --}}
