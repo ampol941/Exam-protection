@@ -13,7 +13,6 @@ import {
     Alert,
     CircularProgress,
     Chip,
-    Divider,
     Radio,
     FormControlLabel,
     TextField,
@@ -27,7 +26,6 @@ import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import RadioButtonCheckedIcon from "@mui/icons-material/RadioButtonChecked";
 import EditNoteIcon from "@mui/icons-material/EditNote";
-import DeleteIcon from "@mui/icons-material/Delete";
 
 import { csrfHeaders } from '@/lib/csrf';
 interface WordImportDialogProps {

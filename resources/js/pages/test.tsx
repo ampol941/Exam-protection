@@ -10,7 +10,6 @@ import {
     Snackbar,
     Alert,
     Paper,
-    Divider
 } from "@mui/material";
 import { detectIncognito } from "detectincognitojs";
 
@@ -80,8 +79,6 @@ const ORIGINAL_QUESTIONS = [
 
 
 export default function Test() {
-    const params = new URLSearchParams(window.location.search);
-    const fname = params.get("fname");
     const [isPrivate, setIsPrivate] = useState(false);
     const [show, setShow] = useState(false);
     const [answers, setAnswers] = useState<any>({});

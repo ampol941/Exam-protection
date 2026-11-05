@@ -70,7 +70,6 @@ export default function Result({
     totalScore,
     correct,
     wrong,
-    scorePending,
     reviewPending,
     review,
     examReview,

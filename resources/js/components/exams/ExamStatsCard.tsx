@@ -1,4 +1,4 @@
-import { Card, CardContent, Typography, Stack, LinearProgress } from "@mui/material";
+import { Card, CardContent, Typography, LinearProgress } from "@mui/material";
 
 export function ExamStatsCard({ title, value, subtitle, progress }) {
     return (

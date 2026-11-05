@@ -9,7 +9,6 @@ import { CircularProgress } from "@mui/material";
 
 export default function TabSession({ id, exams, tab }) {
     const form = useSessionForm(id);
-    const [editSession, setEditSession] = useState(null);
 
     const [search, setSearch] = useState(exams?.query?.search ?? "");
     const [debounceSearch, setDebounceSearch] = useState(search);

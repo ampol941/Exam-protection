@@ -8,7 +8,6 @@ import {
     LinearProgress,
     Stack,
     Card,
-    CardContent,
     Divider,
     Paper,
     DialogContent,
@@ -25,12 +24,9 @@ import {
     useTheme,
     alpha,
     Slide,
-    Fade,
     Collapse,
     Tooltip,
-    Badge,
     Skeleton,
-    SwipeableDrawer,
     Avatar,
     ListItemIcon,
     CircularProgress,
@@ -50,30 +46,23 @@ import {
     Report,
     Monitor as MonitorIcon,
     Delete as DeleteIcon,
-    Remove,
-    RemoveCircle,
     Search as SearchIcon,
     Download,
     Close as CloseIcon,
     Warning as WarningIcon,
     ExpandMore as ExpandMoreIcon,
-    ExpandLess as ExpandLessIcon,
     Person as PersonIcon,
-    MoreVert as MoreVertIcon,
     Block as BlockIcon,
     CheckCircleOutline as AllowIcon,
     History as HistoryIcon,
-    FilterList as FilterIcon,
     Refresh as RefreshIcon,
 } from '@mui/icons-material';
 
 import Echo from "@/lib/echo";
 import { Link, router } from "@inertiajs/react";
 import AuthLayout from '@/layouts/AuthLayout';
-import { ExamStatsCard } from '@/components/exams/ExamStatsCard';
 import { allowCheat } from '@/actions/App/Http/Controllers/ExamController';
 import { banCheat } from '@/actions/App/Http/Controllers/ExamController';
-import { exportMethod } from "@/actions/App/Http/Controllers/ExamController";
 import { kick } from "@/actions/App/Http/Controllers/ExamController";
 import ExportDialog from '@/components/exams/ExportDialog';
 import RemainingTime from '@/components/exams/RemainingTime';
@@ -607,7 +596,9 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
             clearInterval(pollInterval);
             try {
                 Echo.leave(`exam.${exam.id}`);
-            } catch (e) {}
+            } catch {
+                // WebSocket ไม่ได้เชื่อมต่อ: ไม่มีอะไรต้องปิด
+            }
         };
     }, [exam.id]);
 

@@ -15,7 +15,6 @@ import {
     Chip,
     alpha,
     useTheme,
-    useMediaQuery,
     Stack,
     LinearProgress,
     Avatar,
@@ -31,7 +30,6 @@ import EditNoteIcon from '@mui/icons-material/EditNote';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import SendIcon from '@mui/icons-material/Send';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import PersonIcon from '@mui/icons-material/Person';
@@ -47,7 +45,7 @@ import CloudQueueIcon from '@mui/icons-material/CloudQueue';
 import BuildIcon from '@mui/icons-material/Build';
 
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { router, useForm, usePage } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { UAParser } from 'ua-parser-js';
 import { submitExam, startExam, cheat, forceSubmitExam, timeStatus, showResult, autosave } from '@/actions/App/Http/Controllers/ExamController';
 import { csrfHeaders } from '@/lib/csrf';
@@ -81,7 +79,6 @@ export default function Show(props: any) {
 
 function ExamPage({ exam, questions, questions_count, time_limit_minutes, deadline, server_now, exam_closed }: any) {
     const theme = useTheme();
-    const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
     const { auth } = usePage().props;
     const { errors } = usePage().props;
 
@@ -178,9 +175,6 @@ function ExamPage({ exam, questions, questions_count, time_limit_minutes, deadli
     const seconds = timeLeft ? Math.floor((timeLeft % (1000 * 60)) / 1000) : 0;
 
 
-    const { data, setData, post } = useForm({
-        answers: {},
-    });
 
     const parser = new UAParser();
     const result = parser.getResult();
@@ -675,7 +669,8 @@ function ExamPage({ exam, questions, questions_count, time_limit_minutes, deadli
                 sessionStorage.removeItem('exam_safe_refresh');
                 setShowResumeModal(true);
             }
-        } catch (e) {
+        } catch {
+            // อ่าน sessionStorage ไม่ได้: ถือว่าไม่ได้รีเฟรชแบบปลอดภัย
         }
     }, []);
 
@@ -689,8 +684,8 @@ function ExamPage({ exam, questions, questions_count, time_limit_minutes, deadli
 
         try {
             sessionStorage.setItem('exam_safe_refresh', exam.id.toString());
-        } catch (e) {
-
+        } catch {
+            // เก็บ sessionStorage ไม่ได้: รีเฟรชต่อได้ แค่ไม่มีหน้าต่างกลับเข้าสอบ
         }
 
         if (document.fullscreenElement) {

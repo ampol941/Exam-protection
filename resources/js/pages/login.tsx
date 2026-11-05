@@ -1,17 +1,13 @@
-import { useState } from "react";
 import {
     Box,
     Paper,
     Typography,
     TextField,
     Button,
-    ToggleButtonGroup,
-    ToggleButton,
-    Alert,
     Link,
     Divider
 } from "@mui/material";
-import { router, useForm } from '@inertiajs/react';
+import { useForm } from '@inertiajs/react';
 import { login } from '@/actions/App/Http/Controllers/AuthController';
 
 export default function Login() {
