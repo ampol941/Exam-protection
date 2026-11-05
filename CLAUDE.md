@@ -41,12 +41,16 @@ php artisan optimize:clear
 - `FormController::ensureDefaultExamSession(Form $form)` automatically creates and maintains a default `ExamSession` (10-year window) for every form.
 - `ExamController::ensureExamOpen()` is a no-op so shared links (`/exams/{exam}/join`) are always accessible.
 - **Student Join Validation (`resources/js/pages/exams/join.tsx` & `ExamController::storeJoin`)**:
-  - `number` (Student ID) accepts **digits only (`0-9`)** with a **minimum of 11 digits** (`regex:/^[0-9]{11,}$/`).
+  - `number` (Student ID) accepts **digits only (`0-9`)** with a **minimum of 11 digits** (`regex:/^[0-9]{11,}$/`), and is unique per exam with a database index. Names may repeat.
   - Features real-time keystroke blocking, shake animation, and live digit count feedback.
 
 ### B2. Authorization
 - Teacher-only exam routes (`monitor`, `kick`, `open`/`close`, `cheat-history`, `cheat/allow`, `cheat/ban`, `export/*`, `DELETE /exams/{exam}`) sit under `auth:web`, and every such `ExamController` action starts with `ensureExamOwner()` / `ensureExamOwnerOfParticipant()`.
 - All `/google/*` routes require `auth:web`.
+- The `exam.{examId}` broadcast channels only admit the form owner (`ExamSession::isOwnedBy`).
+- **Accounts**: there is no sign-up page or password reset. Admins manage users in `/admin` (`UserResource`, which has no delete because deleting cascades to forms and results), or with `php artisan user:save email --name= --role=`. The seeder creates no accounts.
+- **Rate limits**: exam routes use the `exam` limiter, counted per student rather than per IP, because a whole class can share one IP. Login allows 3 failures per email and IP (`$request->ip()`).
+- **Uploads**: stored file extensions come from the file's content (`$file->extension()`), never the client's file name.
 - `showExam` hides `question_answer` and `choices.is_correct` before sending questions to students. Do not send answer keys to the student guard.
 - Student answers are saved with bound query-builder updates (`syncAnswersFromPayload`). Never build SQL by string concatenation.
 
@@ -69,7 +73,7 @@ php artisan optimize:clear
 
 ### D2. Per-Student Shuffling (Anti-Copy)
 - Controlled per form by `forms.shuffle_questions` and `forms.shuffle_choices` (both default `true`). Teachers toggle them in `resources/js/components/forms/ShuffleSettings.tsx`, which is shown on the create and edit pages. With `shuffle_questions` off, questions follow `questions.order`.
-- **Question order**: assigned once per participant by `ExamController::assignQuestions()` (used by `startExam` and `allowCheat`) and stored in `exam_participant_questions.order`.
+- **Question order**: assigned once per participant by `ExamController::assignQuestions()` (used by `startExam` and `allowCheat`) and stored in `exam_participant_questions.order`. Both callers lock the participant row, and a unique index on `participant_id, question_id` stops double-pressed Start from creating a second set.
 - **Choice order**: `App\Services\ChoiceShuffler` reorders choices in `showExam`, seeded by `participant_id|question_id`. Each student gets a different order that stays the same on refresh, and nothing is stored in the DB. Grading uses choice IDs, so the display order never affects scores.
   - "All/none of the above" style choices (`ถูกทุกข้อ`, `ไม่มีข้อใดถูก`, `All of the above`, ...) stay pinned last.
   - Questions with choices that refer to other choices by position (`ก และ ข`, `ข้อ 1 และ 3`, `Both A and B`) are not shuffled.
@@ -203,12 +207,15 @@ php artisan optimize:clear
 
 ### F. Cloudflare Tunnel & Mobile Blank-Screen Protection
 - **`App\Providers\AppServiceProvider`**:
-  - Automatically forces `URL::forceScheme('https')` and disables `public/hot` (`Vite::useHotFile(storage_path('hot_disabled'))`) when accessed via Cloudflare Tunnel or non-localhost domains, preventing Mixed Content errors and mobile white-screen bugs.
+  - Forces `URL::forceScheme('https')` only when `APP_URL` is `https://`, so a server on plain HTTP still works. Session cookies follow the same rule.
+  - Disables `public/hot` (`Vite::useHotFile(storage_path('hot_disabled'))`) on non-localhost hosts, preventing mobile white-screen bugs.
   - CSRF is **enforced on all routes** (no exemptions). Raw `fetch()` calls must spread `csrfHeaders()` from `resources/js/lib/csrf.ts`, which reads the fresh `XSRF-TOKEN` cookie (the `<meta name="csrf-token">` goes stale after login in Inertia). Inertia `router.*` calls handle CSRF automatically.
 - **`bootstrap/app.php`**:
-  - Configures `$middleware->trustProxies(at: '*')`.
+  - `App\Http\Middleware\TrustConfiguredProxies` trusts `X-Forwarded-*` only from `TRUSTED_PROXIES` (default: this machine, which covers nginx and cloudflared). This gives Tunnel visitors https links per request.
+  - `App\Http\Middleware\SecurityHeaders` adds frame, sniffing, referrer, and HSTS headers.
 
 ## 4. Key Directory Map
+- `docs/DEPLOYMENT.md` & `docs/env.production.example` — Server installation guide. Keep them current when deployment needs change.
 - `app/Http/Controllers/ExamController.php` — Student join, exam taking, autosave, anti-cheat logging, grading, teacher monitor, and Excel export.
 - `app/Http/Controllers/FormController.php` — Form CRUD, image upload, auto `ExamSession` provisioning, and link sharing.
 - `app/Http/Controllers/GoogleFormController.php` — Public-link Google Form importer.

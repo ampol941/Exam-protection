@@ -61,7 +61,7 @@ Route::middleware(['auth:web', 'throttle:100,1'])->group(function () {
 });
 
 Route::prefix('exams')->group(function () {
-    Route::middleware(['throttle:200,1'])->group(function () {
+    Route::middleware(['throttle:exam'])->group(function () {
         Route::middleware(EnsureExamStudent::class)->group(function () {
             Route::get('/{exam}', [ExamController::class, 'showExam'])->name('exams.show');
             Route::post('/{exam}/start', [ExamController::class, 'startExam'])->name('exams.start');

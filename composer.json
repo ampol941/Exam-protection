@@ -15,9 +15,9 @@
         "laravel/telescope": "^5.15",
         "laravel/tinker": "^2.10.1",
         "laravel/wayfinder": "^0.1.12",
-        "spatie/laravel-backup": "*",
+        "spatie/laravel-backup": "^10.3",
         "spatie/simple-excel": "^3.8",
-        "yaza/laravel-google-drive-storage": "*"
+        "yaza/laravel-google-drive-storage": "^5.0"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",

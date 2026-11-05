@@ -12,6 +12,7 @@ use App\Services\GradingService;
 use App\Services\ParticipantSorter;
 use App\Support\InAppBrowser;
 use Carbon\Carbon;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
@@ -330,8 +331,6 @@ private function ensureExamOpen(ExamSession $exam)
                 'required',
                 'string',
                 'max:255',
-                Rule::unique('exam_participants', 'name')
-                    ->where(fn ($q) => $q->where('exam_session_id', $exam->id)),
             ],
             'number' => [
                 'required',
@@ -346,8 +345,16 @@ private function ensureExamOpen(ExamSession $exam)
         if(auth()->guard('student')->check() && $exam->id == auth()->guard('student')->user()->exam_session_id){
             return redirect()->route('exams.show', $exam);
         }
-        $participant = $exam->participants()->create($validated);
+
+        try {
+            $participant = $exam->participants()->create($validated);
+        } catch (UniqueConstraintViolationException) {
+            // กดลงทะเบียนซ้ำพร้อมกัน: คำขอแรกผ่านการตรวจแล้ว คำขอนี้จึงมาชน unique index
+            return back()->withErrors(['number' => 'รหัสนักเรียนนี้ลงทะเบียนในการสอบนี้แล้ว']);
+        }
+
         Auth::guard('student')->login($participant);
+        $request->session()->regenerate();
         $participant->refresh();
         $participant->loadCount([
             'questions as answered_count' => function($q) {
@@ -449,7 +456,6 @@ private function ensureExamOpen(ExamSession $exam)
 
         $this->safeBroadcast(new ParticipantUpdated($exam->id, $student));
 
-        Log::debug("User {$student->name} cheated: {$validated['type']}");
     }
 
     public function startExam(Request $request, ExamSession $exam)
@@ -472,9 +478,14 @@ private function ensureExamOpen(ExamSession $exam)
             ]);
         }
 
-        if ($participant->questions()->count() === 0) {
-            $this->assignQuestions($participant, $exam);
-        }
+        // ล็อกแถวของผู้เข้าสอบ กันกดเริ่มซ้ำพร้อมกันแล้วได้ข้อสอบสองชุด
+        DB::transaction(function () use ($participant, $exam) {
+            ExamParticipant::whereKey($participant->id)->lockForUpdate()->first();
+
+            if ($participant->questions()->count() === 0) {
+                $this->assignQuestions($participant, $exam);
+            }
+        });
 
         if ($this->finalizeIfOverdue($participant, $exam, ExamTimeService::GRACE_SECONDS)) {
             return redirect()->route('exams.result', $exam);
@@ -818,8 +829,11 @@ public function allowCheat(Request $request, ExamSession $exam, ExamParticipant 
     $resetAnswers = $request->boolean('reset_answers', true);
 
     if ($resetAnswers) {
-        $participant->questions()->delete();
-        $this->assignQuestions($participant, $exam);
+        DB::transaction(function () use ($participant, $exam) {
+            ExamParticipant::whereKey($participant->id)->lockForUpdate()->first();
+            $participant->questions()->delete();
+            $this->assignQuestions($participant, $exam);
+        });
     }
 
     $participant->update(['status' => 'started']);

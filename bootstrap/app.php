@@ -17,12 +17,15 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // ให้ Laravel รองรับ Reverse Proxy (เช่น Cloudflare Tunnel) เพื่อให้โหลดไฟล์ผ่าน HTTPS ได้ถูกต้อง ไม่ติด Mixed Content บนมือถือ
-        $middleware->trustProxies(at: '*');
+        $middleware->replace(
+            \Illuminate\Http\Middleware\TrustProxies::class,
+            \App\Http\Middleware\TrustConfiguredProxies::class
+        );
 
         $middleware->web(append: [
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
+            \App\Http\Middleware\SecurityHeaders::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

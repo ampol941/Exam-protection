@@ -94,8 +94,8 @@ class FormController extends Controller
             mkdir($uploadDir, 0755, true);
         }
 
-        $extension = $file->getClientOriginalExtension() ?: 'jpg';
-        $filename = Str::uuid()->toString() . '.' . strtolower($extension);
+        // ใช้นามสกุลจากเนื้อหาไฟล์จริง ห้ามเชื่อชื่อที่ผู้ส่งตั้ง (เช่น รูปชื่อ .html จะกลายเป็น XSS ในโดเมนนี้)
+        $filename = Str::uuid()->toString() . '.' . $file->extension();
         $file->move($uploadDir, $filename);
 
         return response()->json([

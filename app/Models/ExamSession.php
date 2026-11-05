@@ -35,6 +35,11 @@ class ExamSession extends Model
         ];
     }
 
+    public function isOwnedBy($user): bool
+    {
+        return $user && $this->form && (int) $this->form->owner_id === (int) $user->id;
+    }
+
     /**
      * ครูเผยแพร่ผลสอบ/เฉลยแล้ว (ปิดรับผู้เข้าสอบใหม่)
      */

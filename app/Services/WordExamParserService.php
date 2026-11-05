@@ -130,7 +130,7 @@ class WordExamParserService
                         $target = $relationships[$candidateId];
                         $ext = strtolower(pathinfo($target, PATHINFO_EXTENSION));
 
-                        if (in_array($ext, ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'])) {
+                        if (in_array($ext, ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'])) {
                             $mediaPath = 'word/' . ltrim($target, '/');
                             if (!str_starts_with($mediaPath, 'word/media/')) {
                                 $mediaPath = 'word/media/' . basename($target);
