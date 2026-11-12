@@ -5,7 +5,6 @@ import TimerOutlinedIcon from '@mui/icons-material/TimerOutlined';
 type Props = {
     deadline?: string | null;
     status?: string;
-    extraMinutes?: number;
     /** ms ที่นาฬิกา server เดินนำเครื่องนี้ */
     clockOffset?: number;
 };
@@ -23,7 +22,7 @@ function format(ms: number) {
 /**
  * เวลาที่เหลือของผู้เข้าสอบ (นับถอยหลังเองทุกวินาที แยก re-render จากตาราง)
  */
-export default function RemainingTime({ deadline, status, extraMinutes = 0, clockOffset = 0 }: Props) {
+export default function RemainingTime({ deadline, status, clockOffset = 0 }: Props) {
     const [now, setNow] = useState(() => Date.now());
     const active = !!deadline && (status === 'started' || status === 'paused');
 
@@ -47,7 +46,7 @@ export default function RemainingTime({ deadline, status, extraMinutes = 0, cloc
             variant="outlined"
             color={color}
             icon={<TimerOutlinedIcon />}
-            label={extraMinutes > 0 ? `${label} (+${extraMinutes})` : label}
+            label={label}
             sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
         />
     );

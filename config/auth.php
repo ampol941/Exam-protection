@@ -40,9 +40,15 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
+        // การเข้าสอบหนึ่งครั้ง (ExamParticipant) ล็อกอินให้อัตโนมัติเมื่อนักเรียนกดเข้าสอบ
         'student' => [
             'driver' => 'session',
             'provider' => 'participants'
+        ],
+        // บัญชีนักเรียน ล็อกอินด้วยเลขประจำตัวและรหัสผ่าน
+        'student_account' => [
+            'driver' => 'session',
+            'provider' => 'students',
         ],
     ],
 
@@ -72,6 +78,10 @@ return [
         'participants' => [
             'driver' => 'eloquent',
             'model' => App\Models\ExamParticipant::class,
+        ],
+        'students' => [
+            'driver' => 'eloquent',
+            'model' => App\Models\Student::class,
         ],
 
         // 'users' => [

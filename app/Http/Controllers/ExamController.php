@@ -6,7 +6,10 @@ use App\Events\ParticipantUpdated;
 use App\Models\ExamParticipant;
 use App\Models\ExamParticipantQuestion;
 use App\Models\ExamSession;
+use App\Models\Student;
 use App\Services\ChoiceShuffler;
+use App\Notifications\CourseActivity;
+use App\Services\ExamAttemptService;
 use App\Services\ExamTimeService;
 use App\Services\GradingService;
 use App\Services\ParticipantSorter;
@@ -18,6 +21,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Spatie\SimpleExcel\SimpleExcelWriter;
@@ -28,6 +32,11 @@ class ExamController extends Controller
      * คำตอบที่ตอบก่อนถูกพักแต่ยังส่งไม่ถึง server (autosave รอส่ง/เน็ตสะดุด) ยังรับได้ภายในช่วงนี้
      */
     private const PAUSE_GRACE_SECONDS = 60;
+
+    /**
+     * เหตุการณ์ชนิดเดียวกันภายในกี่วินาทีนับเป็นครั้งเดียว
+     */
+    private const CHEAT_DEDUPE_SECONDS = 10;
 
     private function safeBroadcast($event): void
     {
@@ -163,7 +172,6 @@ class ExamController extends Controller
 
         return [
             'time_limit_minutes' => $timer->limitMinutes($exam),
-            'extra_minutes' => $timer->effectiveExtraMinutes($participant, $exam),
             'deadline' => $deadline?->toIso8601String(),
             'server_now' => now()->format('Y-m-d\TH:i:s.vP'),
         ];
@@ -282,7 +290,7 @@ class ExamController extends Controller
                     continue;
                 }
 
-                // เวลาที่เปลี่ยนคำตอบล่าสุด ใช้วิเคราะห์การลอก (ตอบเหมือนกันในเวลาไล่เลี่ยกัน)
+                // เวลาที่เปลี่ยนคำตอบล่าสุด
                 $update['answered_at'] = now();
 
                 DB::table('exam_participant_questions')
@@ -320,69 +328,81 @@ private function ensureExamOpen(ExamSession $exam)
         return redirect()->back()->with('success', 'ปิดการสอบสำเร็จ');
     }
 
-    public function showJoin(ExamSession $exam)
+    /**
+     * ทางเข้าข้อสอบ (ลิงก์ที่ครูแชร์และปุ่มในหน้าหลักนักเรียน) ต้องล็อกอินบัญชีนักเรียนก่อน
+     * จากนั้นสร้างหรือดึงการเข้าสอบของนักเรียนคนนี้ แล้วล็อกอิน guard student ให้อัตโนมัติ
+     */
+    public function showJoin(Request $request, ExamSession $exam)
     {
         $this->ensureExamOpen($exam);
-        if(auth()->guard('student')->check() && $exam->id == auth()->guard('student')->user()->exam_session_id){
-            return redirect()->route('exams.show', $exam);
-        }
-        return Inertia::render('exams/join', [
-            'exam' => $exam->load('form')
-        ]);
-    }
 
-    public function storeJoin(Request $request, ExamSession $exam)
-    {
-        // กันอีกชั้นที่ server: ห้ามลงทะเบียนผ่าน in-app browser ของ Messenger / LINE
+        /** @var Student|null $student */
+        $student = Auth::guard('student_account')->user();
+        if (!$student) {
+            return redirect()->guest(route('student.login'));
+        }
+
+        $back = fn (string $message) => redirect()->route('student.dashboard')->with('error', $message);
+
         if (InAppBrowser::detect($request->userAgent())) {
-            return back()->withErrors(['number' => InAppBrowser::MESSAGE]);
+            return $back(InAppBrowser::MESSAGE);
         }
 
-        // เผยแพร่เฉลยแล้ว: ไม่รับผู้เข้าสอบใหม่ (กันคนที่เห็นเฉลยแล้วเข้ามาสอบ)
-        if ($exam->resultsReleased()) {
-            return back()->withErrors([
-                'number' => 'การสอบนี้ปิดรับผู้เข้าสอบแล้ว เนื่องจากอาจารย์เผยแพร่ผลสอบไปแล้ว',
-            ]);
+        $exam->loadMissing('form');
+        if (!$exam->form || !app(\App\Services\StudentAccess::class)->canSitExam($student, $exam)) {
+            return $back('ข้อสอบนี้ไม่ได้มอบให้ชั้นเรียนหรือรายวิชาของคุณ');
         }
 
-        $validated = $request->validate([
-            'name' => [
-                'required',
-                'string',
-                'max:255',
-            ],
-            'number' => [
-                'required',
-                'regex:/^[0-9]{11,}$/',
-                Rule::unique('exam_participants', 'number')
-                    ->where(fn ($q) => $q->where('exam_session_id', $exam->id)),
-            ],
-            'room' => 'required|string|max:255',
-        ], [
-            'number.regex' => 'รหัสประจำตัวนักเรียนต้องเป็นตัวเลขอย่างน้อย 11 หลัก',
-        ]);
-        if(auth()->guard('student')->check() && $exam->id == auth()->guard('student')->user()->exam_session_id){
-            return redirect()->route('exams.show', $exam);
-        }
+        // รอบล่าสุด (สอบแก้มีหลายรอบ)
+        $participant = $exam->participants()->where('student_id', $student->id)->orderByDesc('attempt')->first()
+            // เข้าสอบด้วยลิงก์แบบเดิมไว้ก่อนมีบัญชี: ผูกกับบัญชีที่มีเลขประจำตัวเดียวกัน
+            ?? $this->claimLinkParticipant($exam, $student);
 
-        try {
-            $participant = $exam->participants()->create($validated);
-        } catch (UniqueConstraintViolationException) {
-            // กดลงทะเบียนซ้ำพร้อมกัน: คำขอแรกผ่านการตรวจแล้ว คำขอนี้จึงมาชน unique index
-            return back()->withErrors(['number' => 'รหัสนักเรียนนี้ลงทะเบียนในการสอบนี้แล้ว']);
+        if (!$participant) {
+            // เผยแพร่ผลแล้ว: ไม่รับผู้เข้าสอบใหม่ เพราะคนที่สอบเสร็จอาจส่งเฉลยต่อได้แล้ว
+            if ($exam->resultsReleased()) {
+                return $back('การสอบนี้ปิดแล้ว เนื่องจากอาจารย์เผยแพร่ผลสอบแล้ว');
+            }
+
+            $participant = $this->createParticipant($exam, $student);
         }
 
         Auth::guard('student')->login($participant);
-        $request->session()->regenerate();
-        $participant->refresh();
-        $participant->loadCount([
-            'questions as answered_count' => function($q) {
-                $q->where(fn ($w) => $w->whereNotNull('question_choice_id')->orWhereNotNull('question_answer'));
-            },
-            'questions as total_questions_count'
-        ]);
-        $this->safeBroadcast(new ParticipantUpdated($exam->id, $participant));
-        return redirect()->route('exams.show', $exam);
+
+        if ($participant->status === 'not_started' || $participant->status === null) {
+            $this->safeBroadcast(new ParticipantUpdated($exam->id, $participant));
+        }
+
+        return redirect()->route($participant->status === 'finished' ? 'exams.result' : 'exams.show', $exam);
+    }
+
+    private function claimLinkParticipant(ExamSession $exam, Student $student): ?ExamParticipant
+    {
+        $participant = $exam->participants()
+            ->whereNull('student_id')
+            ->where('number', $student->student_number)
+            ->first();
+
+        $participant?->update(['student_id' => $student->id]);
+
+        return $participant;
+    }
+
+    private function createParticipant(ExamSession $exam, Student $student): ExamParticipant
+    {
+        $student->loadMissing('classroom');
+
+        try {
+            return $exam->participants()->create([
+                'student_id' => $student->id,
+                'name' => $student->full_name,
+                'number' => $student->student_number,
+                'room' => $student->classroom?->label ?? '-',
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            // กดเข้าสอบซ้ำพร้อมกัน: อีกคำขอสร้างไว้แล้ว
+            return $exam->participants()->where('student_id', $student->id)->orderByDesc('attempt')->firstOrFail();
+        }
     }
 
     public function showExam(ExamSession $exam)
@@ -440,6 +460,7 @@ private function ensureExamOpen(ExamSession $exam)
                 'exam' => $exam,
                 'questions' => $questions,
                 'questions_count' => $questionsCount,
+                'attempt_label' => $participant->attempt > 1 ? ExamAttemptService::attemptLabel($participant->attempt) : null,
                 ...$this->timePayload($participant, $exam),
             ]);
         }
@@ -448,11 +469,17 @@ private function ensureExamOpen(ExamSession $exam)
             'exam' => $exam->load(['form.owner']),
             'questions' => null,
             'questions_count' => $questionsCount,
-            'exam_closed' => $exam->resultsReleased(),
+            'exam_closed' => $participant->attempt > 1 ? !$exam->retakeOpen() : $exam->resultsReleased(),
+            'attempt_label' => $participant->attempt > 1 ? ExamAttemptService::attemptLabel($participant->attempt) : null,
             ...$this->timePayload($participant, $exam),
         ]);
     }
 
+    /**
+     * บันทึกเหตุการณ์ที่ระบบป้องกันการทุจริตตรวจพบ แล้วแจ้งหน้าคุมสอบ
+     * นักเรียนสอบต่อได้ทันที (ไม่พักการสอบ) ครูดูประวัติและระงับการสอบเองได้จากหน้าคุมสอบ
+     * ตอบกลับเป็น JSON เพราะหน้าสอบเรียกด้วย fetch
+     */
     public function cheat(Request $request, ExamSession $exam)
     {
         $validated = $request->validate([
@@ -461,21 +488,26 @@ private function ensureExamOpen(ExamSession $exam)
 
         $student = $this->student();
 
-        if($student->status !== 'started') {
-            return;
+        if (!in_array($student->status, ['started', 'paused'], true)) {
+            return response()->json(['recorded' => false]);
         }
 
-        $student->update(['status' => 'paused']);
+        // ออกจากหน้าสอบครั้งเดียวอาจยิงหลายเหตุการณ์พร้อมกัน (เช่น blur + hidden) นับครั้งเดียวในช่วงสั้น ๆ
+        $recent = $student->cheats()
+            ->where('type', $validated['type'])
+            ->where('created_at', '>=', now()->subSeconds(self::CHEAT_DEDUPE_SECONDS))
+            ->exists();
+        if ($recent) {
+            return response()->json(['recorded' => false]);
+        }
+
+        $student->cheats()->create(['type' => $validated['type']]);
 
         $this->updateAnsweredCount($student);
-
-        $student->cheats()->create([
-            'type' => $validated['type'],
-        ]);
-        $student->load(['cheats'])->loadCount(['cheats as cheat_count']);
-
+        $student->loadCount(['cheats as cheat_count']);
         $this->safeBroadcast(new ParticipantUpdated($exam->id, $student));
 
+        return response()->json(['recorded' => true, 'cheat_count' => (int) $student->cheat_count]);
     }
 
     public function startExam(Request $request, ExamSession $exam)
@@ -492,7 +524,12 @@ private function ensureExamOpen(ExamSession $exam)
         if (InAppBrowser::detect($request->userAgent())) {
             return redirect()->back()->withErrors(['exam' => InAppBrowser::MESSAGE]);
         }
-        if ($exam->resultsReleased() && !$this->timer()->isInProgress($participant)) {
+        $notStarted = !$this->timer()->isInProgress($participant);
+        if ($notStarted && $participant->attempt > 1 && !$exam->retakeOpen()) {
+            return redirect()->back()->withErrors(['exam' => 'อาจารย์ปิดสอบแก้แล้ว']);
+        }
+        // รอบสอบแก้เริ่มได้แม้เผยแพร่ผลแล้ว (เฉลยถูกซ่อนตลอดที่เปิดสอบแก้)
+        if ($notStarted && $participant->attempt <= 1 && $exam->resultsReleased()) {
             return redirect()->back()->withErrors([
                 'exam' => 'การสอบนี้ปิดแล้ว เนื่องจากอาจารย์เผยแพร่ผลสอบไปแล้ว',
             ]);
@@ -548,7 +585,8 @@ private function ensureExamOpen(ExamSession $exam)
         // คะแนน: แสดงทันทีถ้าครูอนุญาต ไม่เช่นนั้นรอครูกดเผยแพร่
         $scoreVisible = $form->show_score_immediately || $released;
         // เฉลย/ข้อที่ผิด: ต้องเปิดสวิตช์ และครูต้องกดเผยแพร่แล้วเท่านั้น (กันคนสอบเสร็จก่อนแคปเฉลยไปให้เพื่อน)
-        $reviewVisible = $form->allow_answer_review && $released;
+        // ระหว่างเปิดสอบแก้ ซ่อนเฉลยจากทุกคน เพราะสอบแก้ใช้ข้อสอบชุดเดิม
+        $reviewVisible = $form->allow_answer_review && $released && !$exam->retakeOpen();
 
         $result = $scoreVisible ? $this->calculateScore($participant) : null;
 
@@ -561,12 +599,134 @@ private function ensureExamOpen(ExamSession $exam)
             'correct'      => $result['correct'] ?? null,
             'wrong'        => $result['wrong'] ?? null,
             // ครูเปิดให้ดูเฉลยแต่ยังไม่เผยแพร่ → หน้าเว็บรอและเช็กเป็นระยะ
-            'reviewPending' => $form->allow_answer_review && !$released,
+            'reviewPending' => $form->allow_answer_review && !$reviewVisible,
             'scorePending'  => !$scoreVisible,
             'review'        => $reviewVisible ? $this->buildAnswerReview($participant, $exam) : null,
             // ย้อนดูข้อสอบได้ทันทีหลังส่ง ไม่มีเฉลย (ถ้าเห็นเฉลยแล้วไม่ต้องส่งซ้ำ)
             'examReview'    => !$reviewVisible && $form->allow_exam_review ? $this->buildExamReview($participant, $exam) : null,
+            'retake'        => $this->retakeInfo($participant, $exam, $scoreVisible),
         ]);
+    }
+
+    /**
+     * ข้อมูลสอบแก้สำหรับหน้าผลสอบ (null = ข้อสอบนี้ไม่มีสอบแก้)
+     */
+    private function retakeInfo(ExamParticipant $participant, ExamSession $exam, bool $scoreVisible): ?array
+    {
+        $form = $exam->form;
+        if (!$participant->student_id || !ExamAttemptService::enabled($form)) {
+            return null;
+        }
+
+        $service = app(ExamAttemptService::class);
+        $attempts = $service->attempts($exam, $participant->student_id);
+        $effective = ExamAttemptService::effectiveScore($attempts, $form->pass_score);
+        $passed = ExamAttemptService::passed($effective, $form->pass_score);
+        $blocker = $service->retakeBlocker($exam, $attempts);
+
+        return [
+            'pass_score' => $form->pass_score,
+            'attempt' => $participant->attempt,
+            'attempt_label' => ExamAttemptService::attemptLabel($participant->attempt),
+            // คะแนนแต่ละรอบและผลผ่าน แสดงเมื่อคะแนนแสดงได้เท่านั้น
+            'attempts' => $scoreVisible ? $attempts->where('status', 'finished')->map(fn ($a) => [
+                'label' => ExamAttemptService::attemptLabel($a->attempt),
+                'score' => $a->score !== null ? (float) $a->score : null,
+                'capped' => $a->attempt > 1 && $a->score !== null && (float) $a->score > $form->pass_score,
+            ])->values() : [],
+            'effective_score' => $scoreVisible ? $effective : null,
+            'passed' => $scoreVisible ? $passed : null,
+            'can_retake' => $blocker === null,
+            // บอกเหตุผลเฉพาะคนที่รู้แล้วว่าไม่ผ่าน
+            'blocker' => $scoreVisible && $passed === false ? $blocker : null,
+            'retakes_left' => max(0, (int) $form->max_retakes - ($attempts->count() - 1)),
+        ];
+    }
+
+    /**
+     * นักเรียนที่ไม่ผ่านขอสอบแก้: สร้างรอบใหม่แล้วเข้าหน้าสอบ (ยังไม่เริ่มนับเวลาจนกดเริ่ม)
+     */
+    public function retake(Request $request, ExamSession $exam)
+    {
+        $current = $this->student();
+        $exam->loadMissing('form');
+
+        if (InAppBrowser::detect($request->userAgent())) {
+            return back()->withErrors(['retake' => InAppBrowser::MESSAGE]);
+        }
+        if (!$current->student_id) {
+            return back()->withErrors(['retake' => 'สอบแก้ได้เฉพาะผู้ที่เข้าสอบด้วยบัญชีนักเรียน']);
+        }
+        // การเข้าสอบในเซสชันต้องเป็นของบัญชีนักเรียนที่ล็อกอินอยู่ (กันเครื่องที่ใช้ร่วมกัน)
+        if ((int) Auth::guard('student_account')->id() !== (int) $current->student_id) {
+            return back()->withErrors(['retake' => 'กรุณาเข้าข้อสอบใหม่จากหน้าหลักของคุณ']);
+        }
+
+        $service = app(ExamAttemptService::class);
+        $result = DB::transaction(function () use ($exam, $current, $service) {
+            // ล็อกทุกรอบของนักเรียนคนนี้ กันกดสอบแก้ซ้อนกันแล้วได้สองรอบ
+            $attempts = $exam->participants()->where('student_id', $current->student_id)
+                ->orderBy('attempt')->lockForUpdate()->get();
+
+            if ($blocker = $service->retakeBlocker($exam, $attempts)) {
+                return $blocker;
+            }
+
+            $student = Student::with('classroom')->find($current->student_id);
+            $latest = $attempts->last();
+
+            return $exam->participants()->create([
+                'student_id' => $current->student_id,
+                'attempt' => $latest->attempt + 1,
+                'name' => $student?->full_name ?? $latest->name,
+                'number' => $latest->number,
+                'room' => $student?->classroom?->label ?? $latest->room,
+            ]);
+        });
+
+        if (is_string($result)) {
+            return back()->withErrors(['retake' => $result]);
+        }
+
+        Auth::guard('student')->login($result);
+        $this->safeBroadcast(new ParticipantUpdated($exam->id, $result));
+
+        return redirect()->route('exams.show', $exam);
+    }
+
+    /**
+     * ครูเปิดสอบแก้: ซ่อนเฉลยไว้ เพราะสอบแก้ใช้ข้อสอบชุดเดิม และแจ้งเตือนนักเรียนที่ไม่ผ่าน
+     */
+    public function openRetake(ExamSession $exam)
+    {
+        $this->ensureExamOwner($exam);
+        if (!ExamAttemptService::enabled($exam->form)) {
+            return back()->withErrors(['retake' => 'ตั้ง "เกณฑ์ผ่าน" ในหน้าแก้ไขแบบทดสอบก่อน จึงจะเปิดสอบแก้ได้']);
+        }
+
+        $hidAnswers = $exam->form->allow_answer_review;
+        $exam->form->update(['allow_answer_review' => false]);
+        $exam->update(['retake_opened_at' => now()]);
+
+        $studentIds = $exam->participants()->whereNotNull('student_id')->distinct()->pluck('student_id');
+        $failed = collect(app(ExamAttemptService::class)->summaries([$exam->id], $studentIds)[$exam->id] ?? [])
+            ->filter(fn ($s) => $s['passed'] === false && $s['latest_status'] === 'finished' && $s['attempts'] - 1 < (int) $exam->form->max_retakes)
+            ->keys();
+        Notification::send(
+            Student::whereIn('id', $failed)->get(),
+            new CourseActivity('retake', "เปิดสอบแก้: {$exam->form->title}", 'เข้าสอบแก้ได้แล้ว คะแนนสอบแก้คิดได้ไม่เกินเกณฑ์ผ่าน', route('exams.join', $exam, false)),
+        );
+
+        return back()->with('success', 'เปิดสอบแก้แล้ว แจ้งเตือนนักเรียนที่มีสิทธิ์ '.$failed->count().' คน'
+            .($hidAnswers ? ' และซ่อนเฉลยไว้ (เปิดเฉลยใหม่ได้หลังปิดสอบแก้)' : ''));
+    }
+
+    public function closeRetake(ExamSession $exam)
+    {
+        $this->ensureExamOwner($exam);
+        $exam->update(['retake_opened_at' => null]);
+
+        return back()->with('success', 'ปิดสอบแก้แล้ว คนที่กำลังสอบแก้อยู่ทำต่อจนส่งได้');
     }
 
     /**
@@ -688,7 +848,8 @@ private function ensureExamOpen(ExamSession $exam)
         }
 
         if (array_key_exists('show_answers', $validated)) {
-            $exam->form->update(['allow_answer_review' => $validated['show_answers']]);
+            // ระหว่างเปิดสอบแก้ห้ามเปิดเฉลย
+            $exam->form->update(['allow_answer_review' => $validated['show_answers'] && !$exam->retakeOpen()]);
         }
 
         $exam->update(['results_released_at' => now()]);
@@ -782,12 +943,25 @@ private function ensureExamOpen(ExamSession $exam)
         // เรียงทั้งห้องก่อนแล้วค่อยตัดหน้า ไม่อย่างนั้นจะเรียงได้แค่ในหน้าที่เปิดอยู่
         $ordered = app(ParticipantSorter::class)->sort(
             (clone $matching)
-                ->select(['id', 'number', 'name', 'room', 'score', 'correct', 'wrong'])
+                ->select(['id', 'student_id', 'attempt', 'status', 'number', 'name', 'room', 'score', 'correct', 'wrong'])
                 ->withCount('cheats as cheat_count')
                 ->get(),
             $sort,
             $direction
         );
+        // สอบแก้: คะแนนที่ใช้และผลผ่านของนักเรียนแต่ละคน
+        $retakeEnabled = ExamAttemptService::enabled($exam->form);
+        $summaries = $retakeEnabled
+            ? (app(ExamAttemptService::class)->summaries([$exam->id], $ordered->pluck('student_id')->filter()->unique())[$exam->id] ?? [])
+            : [];
+        $resultFilter = $request->input('result') === 'failed' && $retakeEnabled ? 'failed' : null;
+        if ($resultFilter) {
+            // เฉพาะรอบล่าสุดของคนที่ยังไม่ผ่าน
+            $latestIds = $ordered->whereNotNull('student_id')->groupBy('student_id')->map(fn ($rows) => $rows->sortBy('attempt')->last()->id);
+            $ordered = $ordered->filter(fn ($p) => $p->student_id
+                && ($summaries[$p->student_id]['passed'] ?? null) === false
+                && $latestIds[$p->student_id] === $p->id)->values();
+        }
         $pageIds = $ordered->forPage($page, $perPage)->pluck('id')->values();
 
         $items = (clone $matching)
@@ -802,10 +976,12 @@ private function ensureExamOpen(ExamSession $exam)
             ->get()
             ->sortBy(fn (ExamParticipant $p) => $pageIds->search($p->id))
             ->values()
-            ->map(function (ExamParticipant $p) use ($timer, $exam) {
+            ->map(function (ExamParticipant $p) use ($timer, $exam, $summaries) {
                 $p->setAttribute('deadline', $timer->deadline($p, $exam)?->toIso8601String());
-                $p->setAttribute('extra_minutes_effective', $timer->effectiveExtraMinutes($p, $exam));
-                $p->setAttribute('extension_remaining', $timer->remainingExtensionMinutes($p, $exam));
+                $p->setAttribute('attempt_label', ExamAttemptService::attemptLabel((int) $p->attempt));
+                $summary = $p->student_id ? ($summaries[$p->student_id] ?? null) : null;
+                $p->setAttribute('effective_score', $summary['score'] ?? null);
+                $p->setAttribute('passed', $summary['passed'] ?? null);
 
                 return $p;
             });
@@ -823,11 +999,16 @@ private function ensureExamOpen(ExamSession $exam)
                 'has_answer_questions' => $exam->form->questions()->where('question_type', 'answer')->exists(),
                 'pending_grading_count' => $this->grading()->pendingCountForExam($exam->id),
             ],
+            'retakeSettings' => [
+                'enabled' => $retakeEnabled,
+                'pass_score' => $exam->form->pass_score,
+                'max_retakes' => (int) $exam->form->max_retakes,
+                'open' => $exam->retakeOpen(),
+                'failed_count' => collect($summaries)->where('passed', false)->count(),
+                'passed_count' => collect($summaries)->where('passed', true)->count(),
+            ],
             'timeSettings' => [
                 'time_limit_minutes' => $timer->limitMinutes($exam),
-                'extra_minutes' => (int) $exam->extra_minutes,
-                'extension_remaining' => $timer->remainingExamExtensionMinutes($exam),
-                'max_extra_minutes' => ExamTimeService::MAX_EXTRA_MINUTES,
                 'min_limit_minutes' => ExamTimeService::MIN_LIMIT_MINUTES,
                 'max_limit_minutes' => ExamTimeService::MAX_LIMIT_MINUTES,
                 'server_now' => now()->format('Y-m-d\TH:i:s.vP'),
@@ -838,6 +1019,7 @@ private function ensureExamOpen(ExamSession $exam)
                 'search' => $search,
                 'sort' => $sort,
                 'direction' => $direction,
+                'result' => $resultFilter,
             ],
         ]);
     }
@@ -1021,7 +1203,7 @@ public function allowCheat(Request $request, ExamSession $exam, ExamParticipant 
     }
 
     /**
-     * ครูเพิ่มเวลาให้ทั้งรอบสอบ (รวมแล้วไม่เกิน 30 นาที)
+     * ครูตั้งเวลาสอบจากหน้าคุมสอบ มีผลกับผู้เข้าสอบทุกคนทันที
      */
     public function updateTimeLimit(Request $request, ExamSession $exam)
     {
@@ -1046,53 +1228,6 @@ public function allowCheat(Request $request, ExamSession $exam, ExamParticipant 
         return back()->with('success', "ตั้งเวลาสอบเป็น {$validated['minutes']} นาทีแล้ว");
     }
 
-    public function extendExamTime(Request $request, ExamSession $exam)
-    {
-        $this->ensureExamOwner($exam);
-        $remaining = $this->timer()->remainingExamExtensionMinutes($exam);
-
-        $validated = $request->validate([
-            'minutes' => ['required', 'integer', 'min:1', 'max:' . max(1, $remaining)],
-        ], [
-            'minutes.max' => "เพิ่มเวลาให้ทั้งรอบสอบได้อีกไม่เกิน {$remaining} นาที (รวมสูงสุด " . ExamTimeService::MAX_EXTRA_MINUTES . ' นาที)',
-        ]);
-
-        if ($remaining < 1) {
-            return back()->withErrors(['minutes' => 'เพิ่มเวลาครบ ' . ExamTimeService::MAX_EXTRA_MINUTES . ' นาทีแล้ว']);
-        }
-
-        $exam->increment('extra_minutes', $validated['minutes']);
-
-        return back()->with('success', "เพิ่มเวลาให้ทั้งรอบสอบ {$validated['minutes']} นาทีแล้ว");
-    }
-
-    /**
-     * ครูเพิ่มเวลาให้ผู้เข้าสอบรายคน (เวลาที่เพิ่มทั้งหมดของคนนั้นรวมแล้วไม่เกิน 30 นาที)
-     */
-    public function extendParticipantTime(Request $request, ExamSession $exam, ExamParticipant $participant)
-    {
-        $this->ensureExamOwnerOfParticipant($exam, $participant);
-        $remaining = $this->timer()->remainingExtensionMinutes($participant, $exam);
-
-        $validated = $request->validate([
-            'minutes' => ['required', 'integer', 'min:1', 'max:' . max(1, $remaining)],
-        ], [
-            'minutes.max' => "เพิ่มเวลาให้ {$participant->name} ได้อีกไม่เกิน {$remaining} นาที (รวมสูงสุด " . ExamTimeService::MAX_EXTRA_MINUTES . ' นาที)',
-        ]);
-
-        if ($remaining < 1) {
-            return back()->withErrors(['minutes' => "{$participant->name} ได้รับเวลาเพิ่มครบ " . ExamTimeService::MAX_EXTRA_MINUTES . ' นาทีแล้ว']);
-        }
-
-        if ($participant->status === 'finished' || $participant->status === 'banned') {
-            return back()->withErrors(['minutes' => 'ผู้เข้าสอบคนนี้ส่งข้อสอบหรือถูกระงับไปแล้ว']);
-        }
-
-        $participant->increment('extra_minutes', $validated['minutes']);
-
-        return back()->with('success', "เพิ่มเวลาให้ {$participant->name} {$validated['minutes']} นาทีแล้ว");
-    }
-
     public function exportSummary(ExamSession $exam)
     {
         $this->ensureExamOwner($exam);
@@ -1109,12 +1244,25 @@ public function allowCheat(Request $request, ExamSession $exam, ExamParticipant 
             'finished'    => 'เสร็จสิ้น',
         ];
 
-        ExamParticipant::where('exam_session_id', $exam->id)
-            ->chunk(500, function ($participants) use ($writer, $statusMap) {
+        $exam->loadMissing('form');
+        $retake = ExamAttemptService::enabled($exam->form);
+        $summaries = $retake
+            ? (app(ExamAttemptService::class)->summaries([$exam->id], $exam->participants()->whereNotNull('student_id')->distinct()->pluck('student_id'))[$exam->id] ?? [])
+            : [];
+
+        ExamParticipant::where('exam_session_id', $exam->id)->orderBy('number')->orderBy('attempt')
+            ->chunk(500, function ($participants) use ($writer, $statusMap, $retake, $summaries) {
                 $rows = $participants->map(fn($p) => [
                     'ชื่อ-นามสกุล'          => $p->name,
                     'รหัสประจำตัวนักเรียน'  => $p->number,
-                    'ห้อง'                  => $p->room,
+                    'ชั้น/ห้อง'             => $p->room,
+                    ...($retake ? [
+                        'รอบ'                 => ExamAttemptService::attemptLabel((int) $p->attempt),
+                        'คะแนนที่ใช้ (ทุกรอบ)' => $p->student_id ? ($summaries[$p->student_id]['score'] ?? null) : $p->score,
+                        'ผล'                  => match ($p->student_id ? ($summaries[$p->student_id]['passed'] ?? null) : null) {
+                            true => 'ผ่าน', false => 'ไม่ผ่าน', default => '',
+                        },
+                    ] : []),
                     'คะแนนที่ได้'           => $p->score,
                     'ถูก'                   => $p->correct,
                     'ผิด'                   => $p->wrong,
@@ -1156,7 +1304,7 @@ public function allowCheat(Request $request, ExamSession $exam, ExamParticipant 
                         $writer->addRow([
                             'ชื่อ-นามสกุล'          => $participant->name,
                             'รหัสนักเรียน'          => $participant->number,
-                            'ห้อง'                  => $participant->room,
+                            'ชั้น/ห้อง'             => $participant->room,
                             'ข้อที่'                => $pq->order,
                             'ประเภทคำถาม'           => $question->question_type->value === 'choice' ? 'ปรนัย' : 'อัตนัย',
                             'คำถาม'                 => strip_tags($question->question_text),
@@ -1205,7 +1353,7 @@ public function allowCheat(Request $request, ExamSession $exam, ExamParticipant 
                         $writer->addRow([
                             'ชื่อ-นามสกุล'          => $participant->name,
                             'รหัสนักเรียน'          => $participant->number,
-                            'ห้อง'                  => $participant->room,
+                            'ชั้น/ห้อง'             => $participant->room,
                             'ข้อที่'                => $pq->order,
                             'คำถาม'                 => strip_tags($question->question_text),
                             'คำตอบนักเรียน'         => $pq->question_answer,
@@ -1231,7 +1379,7 @@ public function allowCheat(Request $request, ExamSession $exam, ExamParticipant 
 
         $questions = $exam->form->questions()->orderBy('order')->get();
 
-        $headers = ['ชื่อ-นามสกุล', 'รหัสนักเรียน', 'ห้อง', 'คะแนนรวม'];
+        $headers = ['ชื่อ-นามสกุล', 'รหัสนักเรียน', 'ชั้น/ห้อง', 'รอบ', 'คะแนนรวม'];
         foreach ($questions as $q) {
             $headers[] = "ข้อ {$q->order}";
             $headers[] = "ข้อ {$q->order} (สถานะ)";
@@ -1247,6 +1395,7 @@ public function allowCheat(Request $request, ExamSession $exam, ExamParticipant 
                         $participant->name,
                         $participant->number,
                         $participant->room,
+                        ExamAttemptService::attemptLabel((int) $participant->attempt),
                         $participant->score,
                     ];
 

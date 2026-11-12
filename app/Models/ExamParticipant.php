@@ -17,6 +17,8 @@ class ExamParticipant extends Authenticatable
     protected $fillable = [
         'id',
         'exam_session_id',
+        'student_id',
+        'attempt',
         'name',
         'number',
         'room',
@@ -26,11 +28,10 @@ class ExamParticipant extends Authenticatable
         'score',
         'correct',
         'wrong',
-        'extra_minutes',
     ];
 
     protected $attributes = [
-        'extra_minutes' => 0,
+        'attempt' => 1,
     ];
 
     protected function casts(): array
@@ -38,13 +39,18 @@ class ExamParticipant extends Authenticatable
         return [
             'started_at' => 'datetime',
             'finished_at' => 'datetime',
-            'extra_minutes' => 'integer',
+            'attempt' => 'integer',
         ];
     }
 
     public function examSession(): BelongsTo
     {
         return $this->belongsTo(ExamSession::class);
+    }
+
+    public function student(): BelongsTo
+    {
+        return $this->belongsTo(Student::class);
     }
 
     public function questions(): HasMany {

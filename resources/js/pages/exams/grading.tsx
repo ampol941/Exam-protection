@@ -54,8 +54,15 @@ type Item = {
     graded_by?: string | null;
 };
 
+/** ชื่อพร้อมรอบสอบแก้ (รอบแรกไม่ต่อท้าย) */
+function withAttempt(p: { name: string; attempt?: number; attempt_label?: string }): string {
+    return p.attempt && p.attempt > 1 ? `${p.name} (${p.attempt_label})` : p.name;
+}
+
 type ParticipantRow = {
     id: string;
+    attempt?: number;
+    attempt_label?: string;
     name: string;
     number: string;
     room: string;
@@ -196,8 +203,8 @@ export default function Grading({ exam, answerQuestionCount, participants, selec
                 {filtered.map((p) => (
                     <ListItemButton key={p.id} selected={p.id === selected?.id} onClick={() => gotoParticipant(p.id)}>
                         <ListItemText
-                            primary={p.name}
-                            secondary={`${p.number} • ห้อง ${p.room}${p.score !== null ? ` • ${fmt(p.score)} คะแนน` : ''}`}
+                            primary={withAttempt(p)}
+                            secondary={`${p.number} • ${p.room}${p.score !== null ? ` • ${fmt(p.score)} คะแนน` : ''}`}
                             primaryTypographyProps={{ noWrap: true, fontWeight: 600 }}
                             secondaryTypographyProps={{ noWrap: true }}
                         />
@@ -269,7 +276,7 @@ export default function Grading({ exam, answerQuestionCount, participants, selec
                         >
                             {participants.map((p) => (
                                 <MenuItem key={p.id} value={p.id}>
-                                    {p.name} ({p.number}) {p.pending > 0 ? `— รอ ${p.pending}` : '✓'}
+                                    {withAttempt(p)} ({p.number}) {p.pending > 0 ? `— รอ ${p.pending}` : '✓'}
                                 </MenuItem>
                             ))}
                         </TextField>
@@ -283,10 +290,10 @@ export default function Grading({ exam, answerQuestionCount, participants, selec
                             <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: 2 }}>
                                 <Box>
                                     <Typography variant="h6" fontWeight={700}>
-                                        {selected.name}
+                                        {withAttempt(selected as any)}
                                     </Typography>
                                     <Typography variant="body2" color="text.secondary">
-                                        {selected.number} • ห้อง {selected.room}
+                                        {selected.number} • {selected.room}
                                     </Typography>
                                 </Box>
                                 {selected.score !== null && (

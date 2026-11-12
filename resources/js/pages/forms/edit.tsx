@@ -7,7 +7,7 @@ import ShareLinkDialog from "@/components/forms/edit/tabSession/ShareLinkDialog"
 import { Link } from "@inertiajs/react";
 import AuthLayout from "@/layouts/AuthLayout";
 
-export default function Edit({ formData, exam }: any) {
+export default function Edit({ formData, exam, classrooms }: any) {
     const [openShare, setOpenShare] = useState(false);
 
     const examId = exam?.id;
@@ -68,7 +68,7 @@ export default function Edit({ formData, exam }: any) {
                 </Stack>
             </Paper>
 
-            <TabEdit formData={formData} />
+            <TabEdit formData={formData} classrooms={classrooms} />
 
             <ShareLinkDialog
                 open={openShare}

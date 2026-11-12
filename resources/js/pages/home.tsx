@@ -25,6 +25,7 @@ import {
 import {
     ExpandMore,
     Lock,
+    School,
     Google,
     ContentPaste,
     Share,
@@ -147,6 +148,17 @@ export default function LandingPage() {
                     >
                         เข้าสู่ระบบสำหรับครู
                     </Button>
+                    <Button
+                        variant="outlined"
+                        startIcon={<School />}
+                        onClick={() => {
+                            handleMobileMenuClose();
+                            router.visit("/student/login");
+                        }}
+                        sx={{ py: 1.5, borderRadius: 2 }}
+                    >
+                        เข้าสู่ระบบสำหรับนักเรียน
+                    </Button>
                 </Box>
             </Box>
         </Drawer>
@@ -209,6 +221,14 @@ export default function LandingPage() {
                                 }}
                             >
                                 เข้าสู่ระบบสำหรับครู
+                            </Button>
+                            <Button
+                                variant="outlined"
+                                startIcon={<School />}
+                                onClick={() => router.visit("/student/login")}
+                                sx={{ borderRadius: 2, textTransform: "none", px: 3 }}
+                            >
+                                เข้าสู่ระบบสำหรับนักเรียน
                             </Button>
                         </Box>
                     )}
@@ -662,6 +682,25 @@ export default function LandingPage() {
                         }}
                     >
                         เข้าสู่ระบบสำหรับครู
+                    </Button>
+                    <Button
+                        variant="outlined"
+                        size="large"
+                        onClick={() => router.visit("/student/login")}
+                        sx={{
+                            ml: { xs: 0, sm: 2 },
+                            mt: { xs: 2, sm: 0 },
+                            color: "white",
+                            borderColor: "rgba(255,255,255,0.7)",
+                            px: { xs: 4, md: 6 },
+                            py: 1.5,
+                            borderRadius: 2,
+                            fontWeight: 600,
+                            fontSize: { xs: "0.95rem", md: "1.1rem" },
+                            "&:hover": { borderColor: "white", bgcolor: "rgba(255,255,255,0.1)" },
+                        }}
+                    >
+                        เข้าสู่ระบบสำหรับนักเรียน
                     </Button>
                 </Container>
             </Box>

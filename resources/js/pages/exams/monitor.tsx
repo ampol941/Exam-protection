@@ -66,17 +66,34 @@ import { banCheat } from '@/actions/App/Http/Controllers/ExamController';
 import { kick } from "@/actions/App/Http/Controllers/ExamController";
 import ExportDialog from '@/components/exams/ExportDialog';
 import RemainingTime from '@/components/exams/RemainingTime';
-import ExtendTimeDialog from '@/components/exams/ExtendTimeDialog';
-import { extendExamTime, extendParticipantTime, releaseResults, hideResults, updateTimeLimit } from '@/actions/App/Http/Controllers/ExamController';
+import { releaseResults, hideResults, updateTimeLimit } from '@/actions/App/Http/Controllers/ExamController';
 import TimeLimitDialog from '@/components/exams/TimeLimitDialog';
 import TimerOutlinedIcon from '@mui/icons-material/TimerOutlined';
 import PublishIcon from '@mui/icons-material/Publish';
 import RateReviewIcon from '@mui/icons-material/RateReview';
 import { index as gradingIndex } from '@/actions/App/Http/Controllers/GradingController';
-import { index as similarityIndex } from '@/actions/App/Http/Controllers/SimilarityController';
-import ScreenSearchDesktopIcon from '@mui/icons-material/ScreenSearchDesktop';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import AlarmAddIcon from '@mui/icons-material/AlarmAdd';
+import ReplayIcon from '@mui/icons-material/Replay';
+
+/** ป้ายรอบสอบแก้ (รอบแรกไม่แสดง) */
+function AttemptChip({ row }: { row: any }) {
+    if (!row.attempt || row.attempt <= 1) return null;
+    return <Chip size="small" color="secondary" variant="outlined" label={row.attempt_label} sx={{ fontWeight: 600, height: 22 }} />;
+}
+
+/** ผลผ่าน/ไม่ผ่านจากคะแนนที่ใช้ (รวมสอบแก้) */
+function PassChip({ row }: { row: any }) {
+    if (row.passed === null || row.passed === undefined) return null;
+    return (
+        <Chip
+            size="small"
+            color={row.passed ? 'success' : 'error'}
+            label={`${row.passed ? 'ผ่าน' : 'ไม่ผ่าน'} (${row.effective_score ?? '-'})`}
+            sx={{ fontWeight: 600 }}
+        />
+    );
+}
 
 const SlideTransition = forwardRef(function Transition(props, ref) {
     return <Slide direction="up" ref={ref} {...props} />;
@@ -140,7 +157,7 @@ function ParticipantCard({ row, exam, onAction, onViewCheat }) {
                             <>
                                 <Typography variant="caption" color="text.disabled">•</Typography>
                                 <Typography variant="caption" color="text.secondary">
-                                    ห้อง {row.room}
+                                    {row.room}
                                 </Typography>
                             </>
                         )}
@@ -176,6 +193,8 @@ function ParticipantCard({ row, exam, onAction, onViewCheat }) {
                         variant="outlined"
                         sx={{ fontWeight: 600 }}
                     />
+                    <AttemptChip row={row} />
+                    <PassChip row={row} />
                     {row.cheat_count > 0 && (
                         <Chip
                             size="small"
@@ -260,23 +279,7 @@ function ParticipantCard({ row, exam, onAction, onViewCheat }) {
                     {/* Action Buttons */}
                     <Stack spacing={1}>
                         {(row.status === "started" || row.status === "paused") && (
-                            <Stack direction="row" spacing={1} alignItems="center">
-                                <RemainingTime
-                                    deadline={row.deadline}
-                                    status={row.status}
-                                    extraMinutes={row.extra_minutes_effective}
-                                />
-                                <Button
-                                    fullWidth
-                                    variant="outlined"
-                                    startIcon={<AlarmAddIcon />}
-                                    onClick={() => onAction("extend", row)}
-                                    disabled={(row.extension_remaining ?? 0) < 1}
-                                    sx={{ borderRadius: 2 }}
-                                >
-                                    เพิ่มเวลา
-                                </Button>
-                            </Stack>
+                            <RemainingTime deadline={row.deadline} status={row.status} />
                         )}
                         <Button
                             fullWidth
@@ -289,18 +292,21 @@ function ParticipantCard({ row, exam, onAction, onViewCheat }) {
                             ปลดออกจากการสอบ
                         </Button>
 
-                        {row.status === "paused" && (
+                        {(row.status === "paused" || (row.status === "started" && row.cheat_count > 0)) && (
                             <Stack direction="row" spacing={1}>
-                                <Button
-                                    fullWidth
-                                    variant="outlined"
-                                    color="success"
-                                    startIcon={<AllowIcon />}
-                                    onClick={() => onAction("allow", row)}
-                                    sx={{ borderRadius: 2 }}
-                                >
-                                    อนุญาต
-                                </Button>
+                                {/* อนุญาต: เฉพาะคนที่ถูกพักไว้ก่อนเปลี่ยนเป็นบันทึกอย่างเดียว */}
+                                {row.status === "paused" && (
+                                    <Button
+                                        fullWidth
+                                        variant="outlined"
+                                        color="success"
+                                        startIcon={<AllowIcon />}
+                                        onClick={() => onAction("allow", row)}
+                                        sx={{ borderRadius: 2 }}
+                                    >
+                                        อนุญาต
+                                    </Button>
+                                )}
                                 <Button
                                     fullWidth
                                     variant="outlined"
@@ -338,14 +344,14 @@ const SORT_OPTIONS = [
     { value: 'number:desc', label: 'รหัสนักเรียน มาก → น้อย' },
     { value: 'name:asc', label: 'ชื่อ ก → ฮ' },
     { value: 'name:desc', label: 'ชื่อ ฮ → ก' },
-    { value: 'room:asc', label: 'ห้อง น้อย → มาก' },
-    { value: 'room:desc', label: 'ห้อง มาก → น้อย' },
+    { value: 'room:asc', label: 'ชั้น/ห้อง น้อย → มาก' },
+    { value: 'room:desc', label: 'ชั้น/ห้อง มาก → น้อย' },
     { value: 'score:desc', label: 'คะแนน มาก → น้อย' },
     { value: 'score:asc', label: 'คะแนน น้อย → มาก' },
     { value: 'cheat_count:desc', label: 'จำนวนครั้งที่โกง มาก → น้อย' },
 ];
 
-export default function Monitor({ exam, participants, filters, timeSettings, resultSettings }: any) {
+export default function Monitor({ exam, participants, filters, timeSettings, resultSettings, retakeSettings }: any) {
     const theme = useTheme();
     const isMobile = useMediaQuery(theme.breakpoints.down('md'));
     const isSmall = useMediaQuery(theme.breakpoints.down('sm'));
@@ -360,41 +366,11 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
     const [loading, setLoading] = useState(false);
     const [actionLoading, setActionLoading] = useState(false);
 
-    // ===== เพิ่มเวลาสอบ =====
+    // เวลาของ server เทียบกับเครื่องนี้ สำหรับนับเวลาที่เหลือ
     const clockOffset = useMemo(
         () => (timeSettings?.server_now ? Date.parse(timeSettings.server_now) - Date.now() : 0),
         [timeSettings?.server_now]
     );
-    const [extendTarget, setExtendTarget] = useState<any>(null); // { all: true } | participant row
-    const [extendLoading, setExtendLoading] = useState(false);
-    const [extendError, setExtendError] = useState<string | null>(null);
-
-    function openExtend(target: any) {
-        setExtendError(null);
-        setExtendTarget(target);
-    }
-
-    function submitExtend(minutes: number) {
-        if (!extendTarget) return;
-        const url = extendTarget.all
-            ? extendExamTime(exam.id).url
-            : extendParticipantTime([exam.id, extendTarget.id]).url;
-
-        setExtendLoading(true);
-        router.post(url, { minutes }, {
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: (page: any) => {
-                if (page?.props?.participants) {
-                    setRows(page.props.participants);
-                }
-                setExtendTarget(null);
-            },
-            onError: (errors: any) => setExtendError(errors?.minutes || 'เพิ่มเวลาไม่สำเร็จ'),
-            onFinish: () => setExtendLoading(false),
-        });
-    }
-
     const [timeLimitOpen, setTimeLimitOpen] = useState(false);
     const [timeLimitLoading, setTimeLimitLoading] = useState(false);
     const [timeLimitError, setTimeLimitError] = useState<string | null>(null);
@@ -452,10 +428,6 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
     }
 
     function handleCardAction(type: string, row: any) {
-        if (type === "extend") {
-            openExtend(row);
-            return;
-        }
         openConfirm(type, row);
     }
     const [confirmAction, setConfirmAction] = useState<null | {
@@ -475,6 +447,10 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
     });
     // กันไม่ให้ polling 3 วินาทียกเลิกคำขอที่ครูเพิ่งกด (Inertia ยกเลิก visit เก่าเมื่อมี visit ใหม่)
     const visitingRef = useRef(false);
+    // ตัวกรอง "เฉพาะคนที่ไม่ผ่าน" (มีเมื่อแบบทดสอบตั้งเกณฑ์ผ่าน)
+    const [resultFilter, setResultFilter] = useState<string | null>(filters?.result ?? null);
+    const resultFilterRef = useRef(resultFilter);
+    resultFilterRef.current = resultFilter;
 
     function visitMonitor(params: { page: number; pageSize: number; sort: { field: string; direction: string } }) {
         setLoading(true);
@@ -487,6 +463,7 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                 search: searchTerm,
                 sort: params.sort.field,
                 direction: params.sort.direction,
+                ...(resultFilterRef.current ? { result: resultFilterRef.current } : {}),
             },
             {
                 preserveState: true,
@@ -526,6 +503,25 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
     };
 
     const sortValue = `${sort.field}:${sort.direction}`;
+
+    const toggleFailedFilter = () => {
+        resultFilterRef.current = resultFilter ? null : 'failed';
+        setResultFilter(resultFilterRef.current);
+        visitMonitor({ page: 0, pageSize: paginationModel.pageSize, sort });
+    };
+
+    // ===== สอบแก้ =====
+    const [retakeDialogOpen, setRetakeDialogOpen] = useState(false);
+    const [retakeLoading, setRetakeLoading] = useState(false);
+    function submitRetake() {
+        setRetakeLoading(true);
+        router.post(`/exams/${exam.id}/retake/${retakeSettings?.open ? 'close' : 'open'}`, {}, {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => setRetakeDialogOpen(false),
+            onFinish: () => setRetakeLoading(false),
+        });
+    }
 
     function openCheatHistory(row) {
         router.get(
@@ -567,7 +563,7 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                         return {
                             ...prev,
                             data: exists
-                                ? prev.data.map((s: any) => (s.id === p.id ? { ...s, ...p, status: "paused" } : s))
+                                ? prev.data.map((s: any) => (s.id === p.id ? { ...s, ...p } : s))
                                 : [p, ...prev.data],
                         };
                     });
@@ -581,7 +577,7 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
             if (visitingRef.current) return;
 
             router.reload({
-                only: ["participants", "resultSettings"],
+                only: ["participants", "resultSettings", "retakeSettings"],
                 preserveScroll: true,
                 preserveState: true,
                 onSuccess: (page: any) => {
@@ -681,11 +677,17 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
             flex: 1,
             minWidth: 180,
             filterable: false,
+            renderCell: ({ row }) => (
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ height: '100%', minWidth: 0 }}>
+                    <Typography variant="body2" noWrap>{row.name}</Typography>
+                    <AttemptChip row={row} />
+                </Stack>
+            ),
         },
         {
             field: "room",
-            headerName: "ห้อง",
-            width: 80,
+            headerName: "ชั้น/ห้อง",
+            width: 120,
             align: "center",
             headerAlign: "center",
             filterable: false,
@@ -716,7 +718,6 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                 <RemainingTime
                     deadline={row.deadline}
                     status={row.status}
-                    extraMinutes={row.extra_minutes_effective}
                     clockOffset={clockOffset}
                 />
             ),
@@ -734,6 +735,16 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                 </Typography>
             ),
         },
+        ...(retakeSettings?.enabled ? [{
+            field: "passed",
+            headerName: "ผล (คะแนนที่ใช้)",
+            width: 150,
+            align: "center",
+            headerAlign: "center",
+            filterable: false,
+            sortable: false,
+            renderCell: ({ row }) => <PassChip row={row} />,
+        }] : []),
         {
             field: "correct",
             headerName: "ถูก",
@@ -833,26 +844,6 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
             filterable: false,
             renderCell: ({ row }) => (
                 <Stack direction="row" spacing={0.5}>
-                    {(row.status === "started" || row.status === "paused") && (
-                        <Tooltip title={(row.extension_remaining ?? 0) < 1 ? "เพิ่มเวลาครบแล้ว" : "เพิ่มเวลา"}>
-                            <span>
-                                <IconButton
-                                    size="small"
-                                    color="primary"
-                                    disabled={(row.extension_remaining ?? 0) < 1}
-                                    onClick={() => openExtend(row)}
-                                    sx={{
-                                        bgcolor: alpha(theme.palette.primary.main, 0.1),
-                                        '&:hover': {
-                                            bgcolor: alpha(theme.palette.primary.main, 0.2),
-                                        },
-                                    }}
-                                >
-                                    <AlarmAddIcon fontSize="small" />
-                                </IconButton>
-                            </span>
-                        </Tooltip>
-                    )}
                     <Tooltip title="ปลดออก">
                         <IconButton
                             size="small"
@@ -869,24 +860,26 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                         </IconButton>
                     </Tooltip>
 
-                    {row.status === "paused" && (
+                    {(row.status === "paused" || (row.status === "started" && row.cheat_count > 0)) && (
                         <>
-                            <Tooltip title="อนุญาตสอบต่อ">
-                                <IconButton
-                                    size="small"
-                                    color="success"
-                                    onClick={() => openConfirm("allow", row)}
-                                    sx={{
-                                        bgcolor: alpha(theme.palette.success.main, 0.1),
-                                        '&:hover': {
-                                            bgcolor: alpha(theme.palette.success.main, 0.2),
-                                        },
-                                    }}
-                                >
-                                    <AllowIcon fontSize="small" />
-                                </IconButton>
-                            </Tooltip>
-                            <Tooltip title="บล็อก">
+                            {row.status === "paused" && (
+                                <Tooltip title="อนุญาตสอบต่อ">
+                                    <IconButton
+                                        size="small"
+                                        color="success"
+                                        onClick={() => openConfirm("allow", row)}
+                                        sx={{
+                                            bgcolor: alpha(theme.palette.success.main, 0.1),
+                                            '&:hover': {
+                                                bgcolor: alpha(theme.palette.success.main, 0.2),
+                                            },
+                                        }}
+                                    >
+                                        <AllowIcon fontSize="small" />
+                                    </IconButton>
+                                </Tooltip>
+                            )}
+                            <Tooltip title="บล็อก (ระงับการสอบ)">
                                 <IconButton
                                     size="small"
                                     color="warning"
@@ -906,7 +899,7 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                 </Stack>
             ),
         },
-    ], [theme, clockOffset]);
+    ], [theme, clockOffset, retakeSettings?.enabled]);
 
     return (
         <AuthLayout mode={1}>
@@ -969,7 +962,7 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                             color="warning"
                             variant="outlined"
                             icon={<AlarmAddIcon sx={{ fontSize: 16 }} />}
-                            label={`เวลาสอบ ${timeSettings?.time_limit_minutes ?? 60} นาที${timeSettings?.extra_minutes ? ` (+${timeSettings.extra_minutes} ทั้งห้อง)` : ''}`}
+                            label={`เวลาสอบ ${timeSettings?.time_limit_minutes ?? 60} นาที`}
                             onClick={openTimeLimit}
                             sx={{ fontWeight: 600 }}
                         />
@@ -978,7 +971,7 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                                 size="small"
                                 onClick={() => {
                                     router.reload({
-                                        only: ["participants", "resultSettings"],
+                                        only: ["participants", "resultSettings", "retakeSettings"],
                                         preserveScroll: true,
                                         preserveState: true,
                                         onSuccess: (page: any) => {
@@ -1016,16 +1009,6 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                         },
                     }}
                 >
-                    <Button
-                        component={Link}
-                        href={similarityIndex(exam.id).url}
-                        variant="outlined"
-                        color="error"
-                        startIcon={<ScreenSearchDesktopIcon />}
-                    >
-                        วิเคราะห์การลอก
-                    </Button>
-
                     {resultSettings?.has_answer_questions && (
                         <Button
                             component={Link}
@@ -1055,14 +1038,25 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                         ตั้งเวลาสอบ
                     </Button>
 
-                    <Button
-                        variant="outlined"
-                        startIcon={<AlarmAddIcon />}
-                        onClick={() => openExtend({ all: true })}
-                        disabled={(timeSettings?.extension_remaining ?? 0) < 1}
-                    >
-                        เพิ่มเวลาทั้งห้อง
-                    </Button>
+                    {retakeSettings?.enabled && (
+                        <>
+                            <Button
+                                variant={retakeSettings.open ? 'contained' : 'outlined'}
+                                color={retakeSettings.open ? 'secondary' : 'primary'}
+                                startIcon={<ReplayIcon />}
+                                onClick={() => setRetakeDialogOpen(true)}
+                            >
+                                {retakeSettings.open ? 'ปิดสอบแก้' : 'เปิดสอบแก้'}
+                            </Button>
+                            <Button
+                                variant={resultFilter ? 'contained' : 'outlined'}
+                                color="error"
+                                onClick={toggleFailedFilter}
+                            >
+                                {resultFilter ? 'แสดงทุกคน' : `ไม่ผ่าน ${retakeSettings.failed_count} คน`}
+                            </Button>
+                        </>
+                    )}
 
                     {/* ดันปุ่มหลักไปชิดขวาบนจอใหญ่ */}
                     <Box sx={{ display: { xs: 'none', md: 'block' }, flex: 1 }} />
@@ -1171,16 +1165,40 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                 </DialogActions>
             </Dialog>
 
-            <ExtendTimeDialog
-                open={!!extendTarget}
-                targetLabel={extendTarget?.all ? 'ผู้เข้าสอบทุกคนในรอบนี้' : (extendTarget?.name ?? '')}
-                remaining={extendTarget?.all ? (timeSettings?.extension_remaining ?? 0) : (extendTarget?.extension_remaining ?? 0)}
-                maxTotal={timeSettings?.max_extra_minutes ?? 30}
-                loading={extendLoading}
-                error={extendError}
-                onClose={() => !extendLoading && setExtendTarget(null)}
-                onConfirm={submitExtend}
-            />
+            <Dialog open={retakeDialogOpen} onClose={() => !retakeLoading && setRetakeDialogOpen(false)} maxWidth="xs" fullWidth>
+                <DialogTitle>{retakeSettings?.open ? 'ปิดสอบแก้' : 'เปิดสอบแก้'}</DialogTitle>
+                <DialogContent>
+                    {retakeSettings?.open ? (
+                        <Typography>
+                            นักเรียนที่ยังไม่ได้กดเริ่มสอบแก้จะเข้าสอบแก้ไม่ได้ คนที่กำลังสอบแก้อยู่ทำต่อจนส่งได้ เปิดใหม่ได้ภายหลัง
+                        </Typography>
+                    ) : (
+                        <Stack spacing={1.5}>
+                            <Typography>
+                                นักเรียนที่ได้ต่ำกว่า <b>{retakeSettings?.pass_score}</b> คะแนน ({retakeSettings?.failed_count ?? 0} คน)
+                                จะเห็นปุ่ม "สอบแก้" และได้รับแจ้งเตือน สอบแก้ได้คนละ {retakeSettings?.max_retakes} ครั้ง
+                            </Typography>
+                            <Typography>
+                                คะแนนสอบแก้คิดได้ไม่เกิน {retakeSettings?.pass_score} คะแนน ถ้าได้น้อยกว่ารอบแรกจะใช้คะแนนรอบแรก
+                            </Typography>
+                            <Alert severity="warning">
+                                ระบบจะซ่อนเฉลยไว้ตลอดที่เปิดสอบแก้ เพราะสอบแก้ใช้ข้อสอบชุดเดิม
+                            </Alert>
+                            {(resultSettings?.pending_grading_count ?? 0) > 0 && (
+                                <Alert severity="info">
+                                    ยังมีข้อเขียนรอตรวจ {resultSettings.pending_grading_count} คำตอบ นักเรียนที่ยังตรวจไม่ครบจะสอบแก้ได้หลังตรวจเสร็จ
+                                </Alert>
+                            )}
+                        </Stack>
+                    )}
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setRetakeDialogOpen(false)} disabled={retakeLoading}>ยกเลิก</Button>
+                    <Button variant="contained" onClick={submitRetake} disabled={retakeLoading}>
+                        {retakeSettings?.open ? 'ปิดสอบแก้' : 'เปิดสอบแก้'}
+                    </Button>
+                </DialogActions>
+            </Dialog>
 
             <TimeLimitDialog
                 open={timeLimitOpen}
@@ -1277,13 +1295,24 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
                         color="primary"
                         variant="outlined"
                     />
+                    {/* ตรวจพบการโกงแล้วนักเรียนสอบต่อได้ ครูดูจำนวนครั้งและประวัติจากคอลัมน์ "โกง" */}
                     <Chip
                         size="small"
-                        icon={<PauseCircle sx={{ fontSize: 16 }} />}
-                        label={`ต้องตรวจสอบ ${rows.data.filter(r => r.status === 'paused').length}`}
-                        color="warning"
+                        icon={<WarningIcon sx={{ fontSize: 16 }} />}
+                        label={`ตรวจพบการโกง ${rows.data.filter((r: any) => (r.cheat_count ?? 0) > 0).length} คน`}
+                        color="error"
                         variant="outlined"
+                        onClick={() => handleSortChange('cheat_count', 'desc')}
                     />
+                    {rows.data.some((r: any) => r.status === 'paused') && (
+                        <Chip
+                            size="small"
+                            icon={<PauseCircle sx={{ fontSize: 16 }} />}
+                            label={`ถูกพัก ${rows.data.filter((r: any) => r.status === 'paused').length}`}
+                            color="warning"
+                            variant="outlined"
+                        />
+                    )}
                     <Chip
                         size="small"
                         icon={<CheckCircle sx={{ fontSize: 16 }} />}

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Classroom;
 use App\Models\Form;
 use App\Services\ExamTimeService;
 use Illuminate\Http\Request;
@@ -25,24 +26,29 @@ class FormController extends Controller
      */
     private function ensureDefaultExamSession(Form $form)
     {
-        $exam = $form->exams()->orderBy('created_at', 'desc')->first();
+        return $form->defaultExamSession();
+    }
 
-        if (!$exam) {
-            $exam = $form->exams()->create([
-                'teacher_id' => $form->owner_id,
-                'title' => $form->title,
-                'start_date' => now()->subYear(),
-                'end_date' => now()->addYears(10),
-            ]);
+    /**
+     * เกณฑ์ผ่านต้องไม่เกินคะแนนเต็มของแบบทดสอบ
+     */
+    private function validatePassScore($validator, Request $request): void
+    {
+        $pass = $request->input('pass_score');
+        if ($pass === null || $pass === '' || !is_numeric($pass)) {
+            return;
         }
-
-        return $exam;
+        $total = collect($request->input('questions', []))->sum(fn ($q) => is_numeric($q['point'] ?? null) ? (float) $q['point'] : 0);
+        if ($total > 0 && (float) $pass > $total) {
+            $validator->errors()->add('pass_score', 'เกณฑ์ผ่านต้องไม่เกินคะแนนเต็ม ('.rtrim(rtrim(number_format($total, 2, '.', ''), '0'), '.').' คะแนน)');
+        }
     }
 
     private function loadForm(Form $form)
     {
         return $form->load([
             'owner:id,name',
+            'classrooms:id,name,room',
             'questions' => function ($q) {
                 $q->select(
                     'id',
@@ -114,7 +120,9 @@ class FormController extends Controller
 
     public function create()
     {
-        return Inertia::render('forms/create');
+        return Inertia::render('forms/create', [
+            'classrooms' => Classroom::options(),
+        ]);
     }
 
     public function store(Request $request)
@@ -128,6 +136,10 @@ class FormController extends Controller
             'show_score_immediately' => 'sometimes|boolean',
             'allow_answer_review' => 'sometimes|boolean',
             'allow_exam_review' => 'sometimes|boolean',
+            'pass_score' => 'nullable|numeric|min:0.5|max:100000',
+            'max_retakes' => 'nullable|integer|min:1|max:5',
+            'classroom_ids' => 'sometimes|array',
+            'classroom_ids.*' => 'integer|exists:classrooms,id',
             'questions' => 'required|array|min:1|max:200',
             'questions.*.id' => 'nullable|string|exists:questions,id',
             'questions.*.type' => 'nullable|string|in:choice,answer',
@@ -167,9 +179,14 @@ class FormController extends Controller
             'time_limit_minutes.integer' => 'เวลาสอบต้องเป็นจำนวนเต็ม (นาที)',
             'time_limit_minutes.min' => 'เวลาสอบต้องอย่างน้อย 1 นาที',
             'time_limit_minutes.max' => 'เวลาสอบต้องไม่เกิน 600 นาที',
+            'pass_score.numeric' => 'เกณฑ์ผ่านต้องเป็นตัวเลข',
+            'pass_score.min' => 'เกณฑ์ผ่านต้องมากกว่า 0',
+            'max_retakes.min' => 'สอบแก้ได้อย่างน้อย 1 ครั้ง',
+            'max_retakes.max' => 'สอบแก้ได้ไม่เกิน 5 ครั้ง',
         ]);
 
         $validator->after(function ($validator) use ($request) {
+            $this->validatePassScore($validator, $request);
             foreach ($request->questions ?? [] as $i => $q) {
                 $type = $q['type'] ?? $q['question_type'] ?? 'choice';
 
@@ -207,8 +224,12 @@ class FormController extends Controller
             'show_score_immediately' => $validated['show_score_immediately'] ?? true,
             'allow_answer_review' => $validated['allow_answer_review'] ?? false,
             'allow_exam_review' => $validated['allow_exam_review'] ?? true,
+            'pass_score' => $validated['pass_score'] ?? null,
+            'max_retakes' => $validated['max_retakes'] ?? 1,
             'owner_id' => $request->user()->id,
         ]);
+
+        $form->classrooms()->sync($validated['classroom_ids'] ?? []);
 
         foreach ($validated['questions'] as $q) {
             $type = $q['type'] ?? $q['question_type'] ?? 'choice';
@@ -283,6 +304,10 @@ class FormController extends Controller
             'show_score_immediately' => 'sometimes|boolean',
             'allow_answer_review' => 'sometimes|boolean',
             'allow_exam_review' => 'sometimes|boolean',
+            'pass_score' => 'nullable|numeric|min:0.5|max:100000',
+            'max_retakes' => 'nullable|integer|min:1|max:5',
+            'classroom_ids' => 'sometimes|array',
+            'classroom_ids.*' => 'integer|exists:classrooms,id',
             'questions' => 'required|array|min:1|max:200',
             'questions.*.id' => 'nullable|string|exists:questions,id',
             'questions.*.question_type' => 'nullable|string|in:choice,answer',
@@ -322,9 +347,14 @@ class FormController extends Controller
             'time_limit_minutes.integer' => 'เวลาสอบต้องเป็นจำนวนเต็ม (นาที)',
             'time_limit_minutes.min' => 'เวลาสอบต้องอย่างน้อย 1 นาที',
             'time_limit_minutes.max' => 'เวลาสอบต้องไม่เกิน 600 นาที',
+            'pass_score.numeric' => 'เกณฑ์ผ่านต้องเป็นตัวเลข',
+            'pass_score.min' => 'เกณฑ์ผ่านต้องมากกว่า 0',
+            'max_retakes.min' => 'สอบแก้ได้อย่างน้อย 1 ครั้ง',
+            'max_retakes.max' => 'สอบแก้ได้ไม่เกิน 5 ครั้ง',
         ]);
 
         $validator->after(function ($validator) use ($request) {
+            $this->validatePassScore($validator, $request);
             foreach ($request->questions ?? [] as $i => $q) {
                 $type = $q['question_type'] ?? $q['type'] ?? 'choice';
 
@@ -370,7 +400,13 @@ class FormController extends Controller
             'show_score_immediately' => $validated['show_score_immediately'] ?? $form->show_score_immediately,
             'allow_answer_review' => $validated['allow_answer_review'] ?? $form->allow_answer_review,
             'allow_exam_review' => $validated['allow_exam_review'] ?? $form->allow_exam_review,
+            'pass_score' => array_key_exists('pass_score', $validated) ? $validated['pass_score'] : $form->pass_score,
+            'max_retakes' => $validated['max_retakes'] ?? $form->max_retakes,
         ]);
+
+        if (array_key_exists('classroom_ids', $validated)) {
+            $form->classrooms()->sync($validated['classroom_ids']);
+        }
 
         // อัปเดตชื่อใน ExamSession หลักให้ตรงกับชื่อฟอร์มด้วย
         $exam = $this->ensureDefaultExamSession($form);
@@ -431,6 +467,7 @@ class FormController extends Controller
 
         return Inertia::render('forms/edit', [
             'formData' => $this->loadForm($form),
+            'classrooms' => Classroom::options(),
             'exam' => [
                 'id' => $exam->id,
                 'title' => $exam->title,

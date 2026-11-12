@@ -33,16 +33,25 @@ php artisan optimize:clear
 
 ### A. Dual Authentication Guards (`config/auth.php`)
 1. **`web` Guard (`App\Models\User`)**: Teachers/Owners who create forms, import exams, and monitor sessions.
-2. **`student` Guard (`App\Models\ExamParticipant`)**: Students taking an exam via a shared link.
+2. **`student` Guard (`App\Models\ExamParticipant`)**: one sitting of one exam. Never logged in directly; `ExamController::showJoin` logs it in when a student enters an exam.
    - Protected by `App\Http\Middleware\EnsureExamStudent`, which verifies both `auth()->guard('student')->check()` and that `$currentStudent->exam_session_id === $examId`.
 
-### B. Direct Exam Sharing (No Manual Scheduling Required)
-- Teachers do **not** need to manually create or schedule exam sessions (`start_date` / `end_date`).
-- `FormController::ensureDefaultExamSession(Form $form)` automatically creates and maintains a default `ExamSession` (10-year window) for every form.
-- `ExamController::ensureExamOpen()` is a no-op so shared links (`/exams/{exam}/join`) are always accessible.
-- **Student Join Validation (`resources/js/pages/exams/join.tsx` & `ExamController::storeJoin`)**:
-  - `number` (Student ID) accepts **digits only (`0-9`)** with a **minimum of 11 digits** (`regex:/^[0-9]{11,}$/`), and is unique per exam with a database index. Names may repeat.
-  - Features real-time keystroke blocking, shake animation, and live digit count feedback.
+3. **`student_account` Guard (`App\Models\Student`)**: student accounts, logged in with `student_number` + password at `/student/login`.
+
+### B. Student Accounts & Entering Exams
+- **Classrooms** (`App\Models\Classroom`) are shared by all teachers. Teachers add them inline in the form editor (`ClassroomSelect.tsx` → `POST /forms/classrooms`); admins rename/delete them in `/admin`. Names are normalized with `Classroom::normalizeName()`.
+  - Each classroom has a `name` (e.g. `ชอธ.`) and an optional `room` (e.g. `3/1`). `room` is stored as `''` rather than null so the `(name, room)` unique index holds.
+  - Show and store `label` (`ชอธ. 3/1`) everywhere: lists, the student dashboard, and `exam_participants.room`, which feeds the monitor and Excel exports (`ชั้น/ห้อง`). `Classroom::options()` sorts lists naturally (3/2 before 3/10).
+- **Assigning**: a form is assigned to classrooms through the `classroom_form` pivot (`classroom_ids` on form store/update). An unassigned form cannot be sat by anyone.
+- **Students self-register** at `/student/register` (`StudentAuthController`): `student_number` (11–20 digits, unique), first/last name (no digits), a classroom from the list, and their own password (min 8). Anyone can register any number, so admins delete wrong accounts and reset passwords in `/admin` (`StudentResource`).
+- **Dashboard** `/student` (`StudentDashboardController`, `resources/js/pages/student/dashboard.tsx`) shows the student's details and their classroom's exams, split into not-yet-taken and taken.
+- **Entering an exam is login-only**. `GET /exams/{exam}/join` (`ExamController::showJoin`):
+  - Redirects guests to `/student/login`, then back via `redirect()->intended()`.
+  - Refuses students outside the form's classrooms, in-app browsers, and new participants after results are released.
+  - Creates or reuses the `ExamParticipant` for that student, copying name, number, and classroom name as `room`. With retakes (D12) a student has one participant per round (`attempt`), and join goes to the latest round.
+  - Claims a pre-account participant with the same number. Then it logs the `student` guard in.
+- **Exam sessions** are still created automatically: `FormController::ensureDefaultExamSession(Form $form)` keeps one `ExamSession` (10-year window) per form, and `ExamController::ensureExamOpen()` is a no-op.
+- Deleting a student account keeps their results (`student_id` becomes null).
 
 ### B2. Authorization
 - Teacher-only exam routes (`monitor`, `kick`, `open`/`close`, `cheat-history`, `cheat/allow`, `cheat/ban`, `export/*`, `DELETE /exams/{exam}`) sit under `auth:web`, and every such `ExamController` action starts with `ensureExamOwner()` / `ensureExamOwnerOfParticipant()`.
@@ -70,12 +79,17 @@ php artisan optimize:clear
   - `screen_resize_split`: `visualViewport` / window resize > 25% of screen height/width (split-screen multitasking on Android/iPad)
   - `exit_fullscreen`: Fullscreen API exit on supported devices
 - Includes a 1.5s grace period during initial exam start and page refresh to avoid false positives.
+- **Log only, never pause** (teacher feedback, 2026-11-11):
+  - `POST /exams/{exam}/cheat` (`ExamController::cheat`) records an `exam_participant_cheats` row and broadcasts `ParticipantUpdated` with `cheat_count`. The student keeps their status and goes on with the exam. There is no overlay and no forced fullscreen exit.
+  - `show.tsx` reports with `fetch` + `keepalive` (never `router.post`, which would reload the exam page). The client sends one report per type every 10s.
+  - The server also ignores the same type within `CHEAT_DEDUPE_SECONDS` (10s).
+  - Teachers see the "ตรวจพบการโกง N คน" chip and the cheat column and history in the monitor. They can still ban ("บล็อก") a student who is taking the exam and has cheat reports.
 
 - **Theme**: the exam page has a light/system/dark toggle (`resources/js/components/exams/ExamTheme.tsx`), saved in `localStorage`. Use theme palette colors on this page, not hard-coded ones. Question images keep a white background in every theme, because transparent images often contain black text.
 
 ### D2. Per-Student Shuffling (Anti-Copy)
 - Controlled per form by `forms.shuffle_questions` and `forms.shuffle_choices` (both default `true`). Teachers toggle them in `resources/js/components/forms/ShuffleSettings.tsx`, which is shown on the create and edit pages. With `shuffle_questions` off, questions follow `questions.order`.
-- **Paused students** can only return through `allowCheat`; `startExam` leaves them paused.
+- **Paused students** (only rows paused before cheats became log-only; nothing sets `paused` any more) can only return through `allowCheat`; `startExam` leaves them paused.
   - `showExam` sends questions only to `started` students.
   - `submit` and `force-submit` are refused until the deadline passes.
   - `autosave` accepts answers for 60s after the latest cheat report (`PAUSE_GRACE_SECONDS`), for answers already queued. After that it returns 403 `status: paused`, and the client keeps them in its queue to resend once allowed.
@@ -92,10 +106,7 @@ php artisan optimize:clear
   - **Monitor page**: the "ตั้งเวลาสอบ" button opens `TimeLimitDialog.tsx`, which posts to `POST /exams/{exam}/time-limit` and saves only the time.
 - A reduction is refused, in both places, if any student who is still within their deadline would be left with under 5 minutes (`ExamTimeService::studentsCutShortBy`).
 - The clock starts at `exam_participants.started_at`, which is set on the first `startExam` and never reset.
-- Teachers can add time to the whole session (`exam_sessions.extra_minutes`) or to one student (`exam_participants.extra_minutes`). The combined extra is **capped at 30 minutes per student**.
-  - Routes: `POST /exams/{exam}/extend-time` and `POST /exams/{exam}/extend-time/{participant}`.
-  - UI: `ExtendTimeDialog.tsx` on the monitor page.
-- `App\Services\ExamTimeService` computes deadlines live: `started_at + limit + min(30, exam extra + participant extra)`. Changing the limit or extra time takes effect immediately.
+- `App\Services\ExamTimeService` computes deadlines live as `started_at + limit`, so changing the limit takes effect immediately. Per-student and whole-room time extensions were removed on 2026-11-10; teachers raise the limit instead.
 - **Server-side enforcement** (`ExamController`):
   - `showExam`/`startExam` finalize overdue students.
   - `autosave`/`submit` reject new answers after `GRACE_SECONDS` (**180s**) past the deadline; `showExam`/`startExam` also wait out the grace so answers queued offline can still be flushed.
@@ -103,7 +114,7 @@ php artisan optimize:clear
   - `monitor` and exports sweep abandoned overdue students via `finalizeOverdueParticipants()`.
 - **Client** (`show.tsx`):
   - Counts down with a server clock offset (`server_now`).
-  - Polls `GET /exams/{exam}/time` every 15s to pick up extensions and shows a notice.
+  - Polls `GET /exams/{exam}/time` every 15s to pick up limit changes and shows a notice when time is added.
   - Auto-posts `force-submit` with the latest answers at 0.
   - The monitor page shows a live "เวลาที่เหลือ" column (`RemainingTime.tsx`).
 
@@ -161,39 +172,17 @@ php artisan optimize:clear
 ### D7. In-App Browser Block (Messenger / Facebook / LINE)
 - **Detection**: `resources/js/lib/inAppBrowser.ts` and `App\Support\InAppBrowser` (keep them in sync) detect `FBAN|FBAV|FBIOS|FB_IAB` → messenger and `Line/` → line from the User-Agent.
 - **LINE**: auto-redirects once with `?openExternalBrowser=1`.
-- **Guard modal**: `InAppBrowserGuard.tsx` is a non-dismissible modal on `join.tsx` and `show.tsx`. It offers an Android Chrome `intent://...;package=com.android.chrome;S.browser_fallback_url=...;end` button, copy-link, and ... menu instructions.
+- **Guard modal**: `InAppBrowserGuard.tsx` is a non-dismissible modal on the student login, register, and dashboard pages and on `show.tsx`. It offers an Android Chrome `intent://...;package=com.android.chrome;S.browser_fallback_url=...;end` button, copy-link, and ... menu instructions.
 - **Join is blocked too, not just start**: the student session cookie would stay in the in-app browser, and re-joining in Chrome fails because the student number is unique per exam.
 - **Server backstop**: `storeJoin` and `startExam` reject in-app user agents.
 
-### D8. One Question per Page & Answer-Similarity Analysis
+### D8. One Question per Page
 - **One question per page** (`show.tsx`):
   - Only `questions[currentIndex]` is rendered, with prev/next buttons and a numbered grid (green = answered).
   - The current index is kept in `sessionStorage`, so a refresh returns to the same question.
   - The goal is that one screenshot shows a single question, and question order is shuffled per student.
-- **`answered_at`**: `exam_participant_questions.answered_at` is set in `syncAnswersFromPayload` only when the answer actually changes; identical autosave resends are skipped.
-- **Similarity analysis**: `GET /exams/{exam}/similarity` (`SimilarityController`, `App\Services\AnswerSimilarityService`, `resources/js/pages/exams/similarity.tsx`).
-  - Compares every pair of participants. It is O(n²·q); 200 students × 50 questions takes about 1.4s.
-  - **Same wrong choice**: the chance per question is the unbiased Σn(n−1)/W(W−1) over *other* students' wrong choices (leave-pair-out, so popular distractors aren't suspicious).
-  - **Tail probability** is a Poisson-binomial tail, multiplied by the number of pairs (Bonferroni).
-    - `adjusted ≤ 0.01` (with ≥4 same-wrong) → high.
-    - `adjusted ≤ 1` (with ≥3) → medium.
-  - **Other signals**:
-    - Identical non-key essay text is weighted by rarity, and only flags at weight ≥ 0.5 (`MIN_TEXT_WEIGHT`: shared by at most 4 students).
-    - Suspicious matches answered within 20s exclude popular distractors. `nearTime >= 3` flags by itself only when `shuffle_questions` is on, because without shuffling everyone answers the same question at about the same time.
-  - **Simulated accuracy** (40 students, 50 questions, one planted copier):
-
-    | Wrong answers copied | Shuffled, answered at different times | Shuffled, answered within 15s |
-    |---|---|---|
-    | 5 | 0% | 76% |
-    | 9 | 15% | 95% |
-    | 12 | 39% | 100% |
-    | 15 | 83% | 100% |
-
-    - With shuffling off, the timing column drops to about the different-times numbers.
-    - Most catches are `medium`, not `high`.
-    - Honest students get about 0.2 false flags per room on average (17% of rooms have at least one, at most 3).
-    - Results are hints for the teacher, not proof, and no flag does not mean no copying.
-  - The monitor has a "วิเคราะห์การลอก" button.
+- **`answered_at`**: `exam_participant_questions.answered_at` records when an answer last changed. It is set in `syncAnswersFromPayload` only when the answer actually changes.
+- The answer-similarity analysis was removed on 2026-11-10.
 
 ### D9. Backups (`config/backup.php`)
 - Scheduled daily to the `google` disk (`GOOGLE_DRIVE_*`), kept for up to 2 years.
@@ -201,6 +190,105 @@ php artisan optimize:clear
 - **Excluded**: `.env*`, `auth.json`, `storage/*.key`, `storage/logs`, `storage/framework`, `.git`, `vendor`, `node_modules`. Keep `public/uploads` in: question images are not in git, so backups are their only copy.
 - **Restoring needs two things that are not in the archive**: the password and a copy of `.env`. Store them separately.
 - To test without touching Google Drive, override `backup.backup.destination.disks` with a local disk and run `backup:run --only-to-disk`.
+
+### D10. E-Learning Courses (Phases 1–3, 2026-11-11)
+- **Structure**:
+  - `AcademicTerm` (one `is_current`) and `Subject` (unique `code`, shared by all teachers) are managed in `/admin`.
+  - `Course` belongs to a subject, a term, and an owner, with `status` `draft` / `published` / `archived`.
+  - `CourseSection` → `CourseItem`, which is polymorphic through the morph map in `AppServiceProvider`: `lesson` → `Lesson`, `exam` → `ExamSession`, `assignment` → `Assignment`. Attachments can also belong to a `submission` (`AssignmentSubmission`).
+- **Enrollment** (`App\Services\CourseEnrollmentService`):
+  - Teachers assign classrooms (`classroom_course`), and every student in them gets an `enrollments` row.
+  - `Student::booted` enrolls new or moved students into their classroom's non-archived courses.
+  - Removing a classroom deletes only enrollments with `source = classroom` from that classroom. Moving class keeps old enrollments as history.
+- **Access** (`App\Services\StudentAccess`):
+  - Students see enrolled, non-draft courses and only published items.
+  - A student can sit an exam if the form is assigned to their classroom **or** it is a published item in one of their courses. `showJoin` and the dashboard both use this.
+  - An exam can be in only one course (unique `itemable_type, itemable_id`).
+- **Lessons**:
+  - Content is plain text, rendered escaped (`RichText.tsx`, which links http(s) URLs). Do not render lesson HTML.
+  - `video_url` must be http(s). YouTube links embed via `youtube-nocookie.com` (`Lesson::youtubeEmbedUrl`).
+  - Files go in `attachments` on the private `local` disk (`storage/app/private/lessons/{id}`) with content-based extensions, up to 10 files of 20 MB each.
+  - `AttachmentController` serves files only to the course owner or enrolled students whose lesson is published. PDFs and images open inline; everything else downloads.
+  - Deleting a lesson, section, or course removes its files through model events. Removing an exam item never deletes the exam.
+- **Progress** (`App\Services\CourseProgressService`): a lesson counts once it is marked complete (`lesson_progress.completed_at`), and an exam counts once the participant is `finished`.
+- **Routes**:
+  - Teachers: `/courses/*` under `auth:web` with `scopeBindings()`. Lesson updates use POST, because they are multipart.
+  - Students: `/student/courses/{course}` and `/student/courses/{course}/lessons/{lesson}`.
+  - Archived courses are read-only for students.
+- **Assignments (phase 2)**:
+  - `Assignment` is a `CourseItem` of type `assignment`, with `max_score`, `due_at` (Asia/Bangkok), `allow_late`, and instruction files.
+  - Students submit text and/or up to 5 files (`StudentAssignmentController`, row-locked). They can resubmit until graded, or until the deadline when `allow_late` is off.
+  - Teachers grade one student at a time (`AssignmentController`, `/courses/{course}/assignments/{assignment}`). `score: null` returns the work for resubmission.
+  - Submission files are visible only to the owner student and the course teacher (`AttachmentController`).
+  - `AttachmentStorage` holds the shared file rules (20 MB each, content-based extension, private disk).
+- **Gradebook (phase 2)** (`App\Services\GradebookService`, `GradebookController`, `/courses/{course}/grades`):
+  - Each column is a `grade_items` row. Assignment and exam columns are created and removed by `CourseItem` events. `manual` columns store their scores in `grades`.
+  - Each column has `points` (its weight), defaulting to the source's full score. A column contributes `score / max × points`, and missing scores count as 0.
+  - The grade comes from the percentage of total points, on the vocational scale `GradebookService::SCALE` (80→4 … <50→0).
+  - `course_grade_overrides` holds special results that replace the computed grade (ขร. มส. มผ. ผ. ถ.).
+  - Excel export uses `toBrowser()`, so tests must not hit it in-process.
+  - Students see item scores right away, with exam scores following the form's `show_score_immediately` / release rules. They see the total and grade only after `courses.grades_released_at` is set.
+- **Attendance (phase 3)** (`AttendanceController`, `App\Services\AttendanceService`, `/courses/{course}/attendance`):
+  - A roll book: rows are students, columns are `attendance_sessions`.
+  - A new session marks every enrolled student `present`. Tapping a cell cycles present → late → absent → leave.
+  - present and late count as attended. Under 80% (`MIN_PERCENT`) is flagged "เสี่ยง มส." on the attendance page, the gradebook, and the student course page.
+  - The teacher sets มส. in the gradebook. It is never applied automatically.
+- **Announcements (phase 3)**: per course, teacher only (`AnnouncementController`). They appear on the student course page and notify students.
+- **Discussion board (phase 3)** (`DiscussionController`, `/discuss/{course}`):
+  - Shared by the course owner (guard `web`) and enrolled students (guard `student_account`). `App\Support\CurrentActor` returns whichever is logged in.
+  - Authors are polymorphic (`user` / `student` in the morph map).
+  - Teachers pin, lock, and delete; authors delete their own posts. Archived courses are read-only.
+- **Notifications (phase 3)**:
+  - `App\Notifications\CourseActivity` uses the database channel only and is **not queued**, because no queue worker runs.
+  - `App\Services\CourseNotifier` notifies students only for `published` courses. URLs are relative paths (`route(..., false)`), because the site is reached by several hosts.
+  - Triggers: an announcement, an item becoming visible (`CourseItem::saved`), a graded or returned assignment, the first grade release, a new thread (student → teacher, teacher → students), and a reply (to the thread author, plus the teacher when a student replies).
+  - The bell (`NotificationBell.tsx`) reads the shared prop `notifications`. `POST /notifications/{id}/open` only redirects to internal paths.
+  - Read notifications older than 90 days are pruned daily (`routes/console.php`).
+- **Tests**: `actingAs($student, 'student_account')` switches the default guard. Afterwards, use `actingAs($teacher, 'web')`.
+- **Not done yet**: co-teachers, self-enrollment with a key, file attachments in the forum, and email/LINE notifications.
+
+### D11. Importing Students & Subjects (Phase 4, 2026-11-11)
+- **Where**: the admin page `/admin/import-data` (`App\Filament\Pages\ImportData`), or `php artisan import:data students|subjects file.xlsx [--dry-run] [--no-update] [--no-create-classrooms]`.
+- **Two steps**: "ตรวจไฟล์" (`analyze`, saves nothing), then "นำเข้า" (`apply`).
+  - The import re-reads and re-checks the uploaded file on the server. It never trusts Livewire state, and `storedPath` must match `imports/<file>`.
+  - Bad rows are skipped and reported with their real Excel row number (`preserveEmptyRows`). Re-importing the same file is idempotent.
+- **Reader** (`App\Services\Import\SpreadsheetImport`):
+  - Formats: `.xlsx` and `.csv` only (`.xls` is refused with instructions). Windows-874 CSV is converted to UTF-8, and the delimiter is guessed.
+  - The header row is found within the first 15 rows, from Thai or English aliases (`columns()`). The limit is 5,000 rows.
+- **Students** (`StudentImport`, matched by `student_number`):
+  - Name prefixes are stripped, and one "ชื่อ-นามสกุล" column is split into first and last name.
+  - The class comes from one "ชั้น/ห้อง" column (`ชอธ.3/1` → name `ชอธ.`, room `3/1`) or from separate `ชั้น` + `ห้อง` columns. Missing classrooms are created by default.
+  - Existing students get their name and class updated, never their password. A class change re-enrolls them through `Student::booted`.
+  - New students are created with `password = null`.
+- **Claiming an imported account**: `/student/register` with an imported number takes `StudentAuthController::claimImported`.
+  - First and last name must match, ignoring prefix, spaces, and case. The password is then set atomically (`whereNull('password')`), and the classroom from the file is kept.
+  - Logging in without a password shows how to claim. Anyone who knows a classmate's number and name could claim that account first; admins reset it in `/admin`.
+- **Subjects** (`SubjectImport`, matched by `code`): `ท-ป-น` like `1-2-2` sets theory hours, practice hours, and credits. Blank cells keep existing values.
+
+### D12. Retakes / สอบแก้ (2026-11-11)
+- **Settings**:
+  - `forms.pass_score` (points; null = no retakes, old behaviour) and `forms.max_retakes` (1–5, default 1), edited in `RetakeSettings.tsx`.
+  - `pass_score` must not exceed the form's total points (`FormController::validatePassScore`).
+- **Rounds**:
+  - Each round is its own `ExamParticipant`, with `attempt` 1 = first sitting. Unique indexes are `(exam_session_id, student_id, attempt)` and `(exam_session_id, number, attempt)`.
+  - A round has its own answers, timer, cheat log, and a fresh question shuffle.
+- **Counted score** (`App\Services\ExamAttemptService::effectiveScore`): max(first-round score, each retake score capped at `pass_score`). For example 5→9 counts 6, and 5→4 keeps 5.
+  - Use `ExamAttemptService::summaries()` wherever a student's exam score matters: the gradebook, the student dashboard, the monitor result column, and the summary export. Never read `exam_participants.score` across rounds directly.
+- **Who may retake** (`retakeBlocker`):
+  - The teacher has opened retakes (`exam_sessions.retake_opened_at`, monitor button `POST /exams/{exam}/retake/open|close`).
+  - The latest round is finished, and the counted score is below `pass_score`.
+  - No essay answers are pending grading, and rounds remain.
+  - Account students only. The session's participant must belong to the logged-in `student_account`.
+- **Flow**:
+  - The result page shows a "สอบแก้" button, which posts `POST /exams/{exam}/retake`. It creates the next round under a row lock and logs the `student` guard into it.
+  - `startExam` lets retake rounds start after results are released, but refuses them once retakes are closed.
+- **Answer key**:
+  - Opening retakes sets `allow_answer_review = false` and notifies failing students.
+  - While retakes are open, `showResult` never sends the review, and `releaseResults` ignores `show_answers`. Retakes reuse the same questions.
+- **Monitor**:
+  - Rows show a round badge and "ผล (คะแนนที่ใช้)".
+  - `?result=failed` lists only the latest round of students who have not passed.
+  - `retakeSettings` is polled alongside `participants`.
 
 ### E. Exam Import Engines
 1. **Google Forms Import (`App\Http\Controllers\GoogleFormController`)**:
@@ -227,7 +315,8 @@ php artisan optimize:clear
 - `app/Http/Controllers/FormController.php` — Form CRUD, image upload, auto `ExamSession` provisioning, and link sharing.
 - `app/Http/Controllers/GoogleFormController.php` — Public-link Google Form importer.
 - `app/Http/Controllers/WordImportController.php` & `app/Services/WordExamParserService.php` — Word `.docx` exam & image parser.
-- `resources/js/pages/exams/join.tsx` — Student registration page (11-digit numeric validation).
+- `resources/js/pages/student/*` — Student login, registration, dashboard, and course/lesson pages.
+- `app/Http/Controllers/CourseController.php`, `CourseContentController.php`, `StudentCourseController.php`, `AttachmentController.php` & `resources/js/pages/courses/*`, `pages/discussions/*` — E-Learning courses (D10).
 - `resources/js/pages/exams/show.tsx` — Student exam-taking interface with anti-cheat sensors & autosave queue.
 - `resources/js/pages/exams/monitor.tsx` — Real-time teacher proctoring dashboard (Echo + 3s auto-sync).
 - `resources/js/pages/forms/list.tsx` & `edit.tsx` — Form management, Word/Google import dialogs, and QR Code share modal.

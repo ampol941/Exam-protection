@@ -41,6 +41,7 @@ class GradingController extends Controller
             ->where('status', 'finished')
             ->with(['questions' => fn ($q) => $q->whereIn('question_id', $answerQuestionIds)->with('question')])
             ->orderBy('number')
+            ->orderBy('attempt')
             ->get();
 
         $list = $participants->map(function (ExamParticipant $p) {
@@ -53,6 +54,8 @@ class GradingController extends Controller
                 'name' => $p->name,
                 'number' => $p->number,
                 'room' => $p->room,
+                'attempt' => (int) $p->attempt,
+                'attempt_label' => \App\Services\ExamAttemptService::attemptLabel((int) $p->attempt),
                 'score' => $p->score !== null ? (float) $p->score : null,
                 'pending' => $statuses->filter(fn ($s) => $s === GradingService::PENDING)->count(),
                 'graded' => $p->questions->whereNotNull('awarded_points')->count(),
@@ -73,6 +76,8 @@ class GradingController extends Controller
 
             $selected = [
                 'id' => $p->id,
+                'attempt' => (int) $p->attempt,
+                'attempt_label' => \App\Services\ExamAttemptService::attemptLabel((int) $p->attempt),
                 'name' => $p->name,
                 'number' => $p->number,
                 'room' => $p->room,

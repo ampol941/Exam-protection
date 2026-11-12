@@ -10,6 +10,9 @@ export function useQuestionForm() {
         show_score_immediately: true,
         allow_answer_review: false,
         allow_exam_review: true,
+        pass_score: '' as number | '',
+        max_retakes: 1 as number | '',
+        classroom_ids: [] as number[],
         questions: [] as any[],
     });
 

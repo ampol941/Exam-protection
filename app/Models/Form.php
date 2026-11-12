@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Form extends Model
@@ -24,6 +25,8 @@ class Form extends Model
         'show_score_immediately',
         'allow_answer_review',
         'allow_exam_review',
+        'pass_score',
+        'max_retakes',
     ];
 
     protected $attributes = [
@@ -33,6 +36,7 @@ class Form extends Model
         'show_score_immediately' => true,
         'allow_answer_review' => false,
         'allow_exam_review' => true,
+        'max_retakes' => 1,
     ];
 
     protected function casts(): array
@@ -44,6 +48,8 @@ class Form extends Model
             'show_score_immediately' => 'boolean',
             'allow_answer_review' => 'boolean',
             'allow_exam_review' => 'boolean',
+            'pass_score' => 'float',
+            'max_retakes' => 'integer',
         ];
     }
 
@@ -55,7 +61,29 @@ class Form extends Model
         return $this->belongsTo(User::class, 'owner_id');
     }
 
+    /**
+     * ชั้นเรียนที่ครูมอบแบบทดสอบนี้ให้ นักเรียนในชั้นเหล่านี้เท่านั้นที่เข้าสอบได้
+     */
+    public function classrooms(): BelongsToMany
+    {
+        return $this->belongsToMany(Classroom::class);
+    }
+
     public function exams(): HasMany {
         return $this->hasMany(ExamSession::class);
+    }
+
+    /**
+     * รอบสอบหลักของแบบทดสอบ สร้างให้อัตโนมัติถ้ายังไม่มี (แบบทดสอบหนึ่งชุดใช้รอบสอบเดียว)
+     */
+    public function defaultExamSession(): ExamSession
+    {
+        return $this->exams()->orderBy('created_at', 'desc')->first()
+            ?? $this->exams()->create([
+                'teacher_id' => $this->owner_id,
+                'title' => $this->title,
+                'start_date' => now()->subYear(),
+                'end_date' => now()->addYears(10),
+            ]);
     }
 }
