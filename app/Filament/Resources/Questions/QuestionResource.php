@@ -20,6 +20,10 @@ class QuestionResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedRectangleStack;
 
+    protected static ?string $modelLabel = 'คำถาม';
+
+    protected static ?string $pluralModelLabel = 'คำถาม';
+
     protected static ?string $recordTitleAttribute = 'question_text';
 
     public static function form(Schema $schema): Schema

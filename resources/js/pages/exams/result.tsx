@@ -12,7 +12,8 @@ import {
     Stack,
     Typography,
 } from '@mui/material';
-import { router } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
+import ReplayIcon from '@mui/icons-material/Replay';
 
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CancelIcon from '@mui/icons-material/Cancel';
@@ -51,7 +52,87 @@ type Props = {
     reviewPending: boolean;
     review: ReviewItem[] | null;
     examReview?: ExamReviewItem[] | null;
+    retake?: RetakeInfo | null;
 };
+
+type RetakeInfo = {
+    pass_score: number;
+    attempt: number;
+    attempt_label: string;
+    attempts: { label: string; score: number | null; capped: boolean }[];
+    effective_score: number | null;
+    passed: boolean | null;
+    can_retake: boolean;
+    blocker: string | null;
+    retakes_left: number;
+};
+
+/**
+ * เกณฑ์ผ่าน คะแนนแต่ละรอบ คะแนนที่ใช้ และปุ่มสอบแก้
+ */
+function RetakePanel({ examId, retake }: { examId: string; retake: RetakeInfo }) {
+    const errors = (usePage().props as { errors?: Record<string, string> }).errors ?? {};
+    const [loading, setLoading] = useState(false);
+
+    return (
+        <Box sx={{ mt: 3, textAlign: 'left' }}>
+            {retake.passed !== null && (
+                <Alert severity={retake.passed ? 'success' : 'warning'} sx={{ borderRadius: 2, mb: 1.5 }}>
+                    <b>{retake.passed ? 'ผ่าน' : 'ยังไม่ผ่าน'}</b> — เกณฑ์ผ่าน {retake.pass_score} คะแนน คะแนนที่ใช้ {retake.effective_score ?? '-'} คะแนน
+                </Alert>
+            )}
+
+            {retake.attempts.length > 1 && (
+                <Paper variant="outlined" sx={{ borderRadius: 2, mb: 1.5 }}>
+                    {retake.attempts.map((a) => (
+                        <Stack key={a.label} direction="row" justifyContent="space-between" sx={{ px: 2, py: 1, borderBottom: '1px solid #E8EBF0' }}>
+                            <Typography variant="body2">{a.label}</Typography>
+                            <Typography variant="body2" fontWeight={600}>
+                                {a.score ?? '-'} คะแนน
+                                {a.capped && ` (คิดให้ ${retake.pass_score})`}
+                            </Typography>
+                        </Stack>
+                    ))}
+                    <Typography variant="caption" color="text.secondary" component="p" sx={{ px: 2, py: 1 }}>
+                        คะแนนสอบแก้คิดได้ไม่เกินเกณฑ์ผ่าน และถ้าได้น้อยกว่ารอบแรกจะใช้คะแนนรอบแรก
+                    </Typography>
+                </Paper>
+            )}
+
+            {retake.can_retake ? (
+                <>
+                    <Button
+                        fullWidth
+                        variant="contained"
+                        color="warning"
+                        startIcon={loading ? <CircularProgress size={16} color="inherit" /> : <ReplayIcon />}
+                        disabled={loading}
+                        onClick={() =>
+                            router.post(`/exams/${examId}/retake`, {}, { onStart: () => setLoading(true), onFinish: () => setLoading(false) })
+                        }
+                        sx={{ borderRadius: 2, fontWeight: 700 }}
+                    >
+                        สอบแก้ (เหลือ {retake.retakes_left} ครั้ง)
+                    </Button>
+                    <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
+                        สอบแก้ได้คะแนนสูงสุด {retake.pass_score} คะแนน เวลาเริ่มนับเมื่อกดเริ่มทำข้อสอบ
+                    </Typography>
+                </>
+            ) : (
+                retake.blocker && (
+                    <Typography variant="body2" color="text.secondary">
+                        สอบแก้: {retake.blocker}
+                    </Typography>
+                )
+            )}
+            {errors.retake && (
+                <Alert severity="error" sx={{ mt: 1.5, borderRadius: 2 }}>
+                    {errors.retake}
+                </Alert>
+            )}
+        </Box>
+    );
+}
 
 const THAI_CHOICE_LABELS = ['ก', 'ข', 'ค', 'ง', 'จ', 'ฉ', 'ช', 'ซ', 'ฌ', 'ญ'];
 
@@ -64,6 +145,8 @@ const RESULT_META: Record<ReviewItem['result'], { label: string; color: 'success
 };
 
 export default function Result({
+    id,
+    retake,
     formTitle,
     scoreVisible,
     score,
@@ -79,7 +162,18 @@ export default function Result({
         return scoreVisible && totalScore && totalScore > 0 ? Math.round(((score ?? 0) / totalScore) * 100) : 0;
     }, [score, totalScore, scoreVisible]);
 
-    const isPassed = percentage >= 50;
+    // สอบเสร็จแล้ว: ออกจากโหมดเต็มจอที่หน้าสอบเปิดไว้ (ทำที่หน้านี้ เพราะตัวตรวจจับการโกงของหน้าสอบปิดไปแล้ว ไม่ถูกนับเป็นการออกจากเต็มจอ)
+    useEffect(() => {
+        const doc = document as Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => Promise<void> | void };
+        if (doc.fullscreenElement) {
+            doc.exitFullscreen().catch(() => {});
+        } else if (doc.webkitFullscreenElement) {
+            doc.webkitExitFullscreen?.();
+        }
+    }, []);
+
+    // มีเกณฑ์ผ่าน (สอบแก้) ใช้ผลตามเกณฑ์ ไม่เช่นนั้นใช้ร้อยละ 50 เป็นสีของวงกลม
+    const isPassed = retake?.passed ?? percentage >= 50;
 
     // ยังไม่เห็นเฉลย: เช็กใหม่ทุก 20 วินาที เพราะอาจารย์เลือกแสดงเฉลยตอนกดเผยแพร่ได้
     useEffect(() => {
@@ -117,10 +211,11 @@ export default function Result({
 
                 <CardContent sx={{ textAlign: 'center', pt: 5, pb: 4, px: 3 }}>
                     {formTitle && (
-                        <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 2 }}>
+                        <Typography variant="subtitle1" fontWeight={700} sx={{ mb: retake && retake.attempt > 1 ? 1 : 2 }}>
                             {formTitle}
                         </Typography>
                     )}
+                    {retake && retake.attempt > 1 && <Chip size="small" color="secondary" label={retake.attempt_label} sx={{ mb: 2, fontWeight: 600 }} />}
 
                     {scoreVisible ? (
                         <>
@@ -200,6 +295,8 @@ export default function Result({
                         </Stack>
                     )}
 
+                    {retake && <RetakePanel examId={id} retake={retake} />}
+
                     {reviewPending && (
                         <Alert icon={<LockClockIcon />} severity="info" variant="outlined" sx={{ mt: 3, textAlign: 'left', borderRadius: 2 }}>
                             เฉลยจะแสดงหลังจากอาจารย์เผยแพร่ผลสอบ (เมื่อทุกคนสอบเสร็จ) หน้านี้จะอัปเดตให้อัตโนมัติ
@@ -218,6 +315,9 @@ export default function Result({
                             {examReviewOpen ? 'ซ่อนข้อสอบ' : 'ย้อนดูข้อสอบและคำตอบ'}
                         </Button>
                     )}
+                    <Button component={Link} href="/student" fullWidth sx={{ mt: 2, borderRadius: 2 }}>
+                        กลับหน้าหลัก
+                    </Button>
                 </CardContent>
             </Card>
 

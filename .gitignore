@@ -29,6 +29,7 @@ yarn-error.log
 .env.prod
 .env.*
 !.env.example
+!.env.docker.example
 
 # ไฟล์ที่ผู้ใช้อัปโหลด (รูปข้อสอบ)
 /public/uploads/*

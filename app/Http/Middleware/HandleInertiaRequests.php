@@ -48,8 +48,11 @@ class HandleInertiaRequests extends Middleware
             ],
             'auth' => [
                 'student' => auth()->guard('student')->user(),
+                'studentAccount' => fn () => auth()->guard('student_account')->user()?->only('student_number', 'first_name', 'last_name'),
                 'user' => $request->user(),
             ],
+            // กระดิ่งแจ้งเตือนของครูหรือนักเรียนที่ล็อกอินอยู่
+            'notifications' => fn () => \App\Http\Controllers\NotificationController::summary(),
         ];
     }
 }

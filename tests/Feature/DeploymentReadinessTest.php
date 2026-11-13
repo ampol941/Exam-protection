@@ -168,7 +168,7 @@ test('a whole class can open the join page from one IP', function () {
     $limit = RateLimiter::limiter('exam')(Request::create('/x'));
 
     expect($limit->maxAttempts)->toBeGreaterThanOrEqual(1000);
-    $this->get("/exams/{$exam->id}/join")->assertOk();
+    $this->withoutVite()->get('/student/login')->assertOk();
 });
 
 // ---------- uploads ----------
@@ -205,25 +205,9 @@ test('only the owner may listen to an exam', function () {
 
 // ---------- joining and starting ----------
 
-test('two students with the same name can both join', function () {
-    $exam = readyExam();
-
-    foreach (['10000000001', '10000000002'] as $number) {
-        Auth::guard('student')->logout();
-        $this->post("/exams/{$exam->id}/join", ['name' => 'สมชาย ใจดี', 'number' => $number, 'room' => 'A'])
-            ->assertSessionHasNoErrors();
-    }
-
-    expect($exam->participants()->count())->toBe(2);
-});
-
 test('a student number cannot be used twice in an exam', function () {
     $exam = readyExam();
     readyStudent($exam, '10000000001');
-
-    $this->post("/exams/{$exam->id}/join", ['name' => 'Other', 'number' => '10000000001', 'room' => 'A'])
-        ->assertSessionHasErrors('number');
-
     readyStudent($exam, '10000000001');
 })->throws(UniqueConstraintViolationException::class);
 

@@ -26,6 +26,16 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // ชื่อสั้นในคอลัมน์ *_type แทนชื่อคลาส เปลี่ยนชื่อคลาสภายหลังได้โดยข้อมูลไม่เสีย
+        \Illuminate\Database\Eloquent\Relations\Relation::morphMap([
+            'lesson' => \App\Models\Lesson::class,
+            'exam' => \App\Models\ExamSession::class,
+            'assignment' => \App\Models\Assignment::class,
+            'submission' => \App\Models\AssignmentSubmission::class,
+            'user' => \App\Models\User::class,
+            'student' => \App\Models\Student::class,
+        ]);
+
         // บังคับ https เฉพาะเมื่อ APP_URL เป็น https ถ้าบังคับทุกโดเมน เซิร์ฟเวอร์ที่เปิดด้วย http จะโหลดหน้าเว็บไม่ขึ้น
         // ส่วนการเข้าผ่าน proxy (Tunnel, nginx) TrustConfiguredProxies จัดการ scheme ให้ตามแต่ละคำขอ
         if (str_starts_with((string) config('app.url'), 'https://')) {

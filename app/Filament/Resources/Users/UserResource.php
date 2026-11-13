@@ -74,6 +74,7 @@ class UserResource extends Resource
                     ->label('บทบาท')
                     ->badge()
                     ->formatStateUsing(fn (?string $state) => self::ROLES[$state] ?? $state),
+                TextColumn::make('courses_count')->label('รายวิชาที่สอน')->counts('courses')->suffix(' วิชา'),
                 TextColumn::make('created_at')->label('สร้างเมื่อ')->dateTime()->sortable(),
             ])
             ->recordActions([EditAction::make()]);

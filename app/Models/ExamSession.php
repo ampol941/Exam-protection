@@ -19,19 +19,18 @@ class ExamSession extends Model
         'title',
         'start_date',
         'end_date',
-        'extra_minutes',
         'results_released_at',
+        'retake_opened_at',
     ];
 
     protected $attributes = [
-        'extra_minutes' => 0,
     ];
 
     protected function casts(): array
     {
         return [
-            'extra_minutes' => 'integer',
             'results_released_at' => 'datetime',
+            'retake_opened_at' => 'datetime',
         ];
     }
 
@@ -46,6 +45,22 @@ class ExamSession extends Model
     public function resultsReleased(): bool
     {
         return $this->results_released_at !== null;
+    }
+
+    /**
+     * คะแนนเต็มของข้อสอบ = ผลรวมคะแนนของทุกข้อในแบบทดสอบ
+     */
+    public function gradebookMaxScore(): float
+    {
+        return (float) ($this->form?->questions()->sum('point') ?? 0);
+    }
+
+    /**
+     * ครูเปิดให้คนที่ไม่ผ่านสอบแก้อยู่
+     */
+    public function retakeOpen(): bool
+    {
+        return $this->retake_opened_at !== null;
     }
 
     public function participants(): HasMany

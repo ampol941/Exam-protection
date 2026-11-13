@@ -22,6 +22,14 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Http\Middleware\TrustConfiguredProxies::class
         );
 
+        // หน้าของนักเรียนอยู่ใต้ /student ใช้หน้าล็อกอินของนักเรียน ไม่ใช่ของครู
+        $middleware->redirectGuestsTo(fn (Request $request) => $request->is('student', 'student/*')
+            ? route('student.login')
+            : route('login'));
+        $middleware->redirectUsersTo(fn (Request $request) => $request->is('student', 'student/*')
+            ? route('student.dashboard')
+            : '/');
+
         $middleware->web(append: [
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,

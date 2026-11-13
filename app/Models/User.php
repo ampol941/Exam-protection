@@ -52,4 +52,12 @@ class User extends Authenticatable implements FilamentUser
     {
         return $this->role === 'admin';
     }
+
+    /**
+     * รายวิชาที่ครูคนนี้สอน (เป็นเจ้าของ)
+     */
+    public function courses(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(Course::class, 'owner_id');
+    }
 }

@@ -9,13 +9,12 @@ use Carbon\CarbonInterface;
 /**
  * คำนวณเวลาสอบของผู้เข้าสอบแต่ละคน
  *
- * เส้นตาย = started_at + เวลาสอบของฟอร์ม + เวลาที่ครูเพิ่ม (ทั้งรอบ + รายคน รวมไม่เกิน MAX_EXTRA_MINUTES)
- * ค่าทั้งหมดคำนวณสดทุกครั้ง: ครูแก้เวลาสอบหรือเพิ่มเวลาแล้วมีผลทันที
+ * เส้นตาย = started_at + เวลาสอบของฟอร์ม
+ * คำนวณสดทุกครั้ง: ครูแก้เวลาสอบแล้วมีผลทันที
  */
 class ExamTimeService
 {
     public const DEFAULT_LIMIT_MINUTES = 60;
-    public const MAX_EXTRA_MINUTES = 30;
     public const MIN_LIMIT_MINUTES = 1;
     public const MAX_LIMIT_MINUTES = 600;
 
@@ -52,7 +51,7 @@ class ExamTimeService
             ->whereNotNull('started_at')
             ->get()
             ->filter(function (ExamParticipant $participant) use ($exam, $newLimit, $earliestAllowed) {
-                $minutes = $newLimit + $this->effectiveExtraMinutes($participant, $exam);
+                $minutes = $newLimit;
 
                 return !$this->isOverdue($participant, $exam)
                     && $participant->started_at->copy()->addMinutes($minutes)->lessThan($earliestAllowed);
@@ -65,40 +64,13 @@ class ExamTimeService
         return "ลดเวลาไม่ได้: ผู้เข้าสอบ {$count} คนจะเหลือเวลาไม่ถึง " . self::MIN_MINUTES_LEFT_AFTER_REDUCTION . ' นาที';
     }
 
-    /**
-     * เวลาที่ได้เพิ่มจริงของผู้เข้าสอบคนนี้ (ทั้งรอบ + รายคน แต่ไม่เกิน 30 นาที)
-     */
-    public function effectiveExtraMinutes(ExamParticipant $participant, ExamSession $exam): int
-    {
-        return min(
-            self::MAX_EXTRA_MINUTES,
-            (int) $exam->extra_minutes + (int) $participant->extra_minutes
-        );
-    }
-
-    /**
-     * เพิ่มเวลาให้ผู้เข้าสอบคนนี้ได้อีกกี่นาที
-     */
-    public function remainingExtensionMinutes(ExamParticipant $participant, ExamSession $exam): int
-    {
-        return max(0, self::MAX_EXTRA_MINUTES - $this->effectiveExtraMinutes($participant, $exam));
-    }
-
-    /**
-     * เพิ่มเวลาให้ทั้งรอบสอบได้อีกกี่นาที
-     */
-    public function remainingExamExtensionMinutes(ExamSession $exam): int
-    {
-        return max(0, self::MAX_EXTRA_MINUTES - (int) $exam->extra_minutes);
-    }
-
     public function deadline(ExamParticipant $participant, ExamSession $exam): ?CarbonInterface
     {
         if (!$participant->started_at) {
             return null;
         }
 
-        $minutes = $this->limitMinutes($exam) + $this->effectiveExtraMinutes($participant, $exam);
+        $minutes = $this->limitMinutes($exam);
 
         return $participant->started_at->copy()->addMinutes($minutes);
     }

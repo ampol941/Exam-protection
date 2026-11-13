@@ -159,6 +159,16 @@ export default function Login() {
                     }}
                 >
                     <Link
+                        href="/student/login"
+                        underline="hover"
+                        sx={{ fontSize: 14, fontWeight: 600 }}
+                    >
+                        นักเรียนเข้าสู่ระบบที่นี่
+                    </Link>
+                    <Typography variant="body2" color="text.secondary">
+                        |
+                    </Typography>
+                    <Link
                         href="/privacy-policy"
                         underline="hover"
                         sx={{ fontSize: 14 }}

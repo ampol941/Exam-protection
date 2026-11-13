@@ -30,7 +30,9 @@ import { update } from "@/actions/App/Http/Controllers/FormController";
 
 import ShuffleSettings from '@/components/forms/ShuffleSettings';
 import TimeLimitSetting from '@/components/forms/TimeLimitSetting';
+import ClassroomSelect from '@/components/forms/ClassroomSelect';
 import ResultVisibilitySettings from '@/components/forms/ResultVisibilitySettings';
+import RetakeSettings from '@/components/forms/RetakeSettings';
 const sanitizeString = (str: any) => {
     if (typeof str !== 'string') return '';
     return str.trim().slice(0, 1000);
@@ -361,7 +363,7 @@ function GoogleFormImportDialog({ open, onClose, onImport }: any) {
     );
 }
 
-export default function TabEdit({ formData }: any) {
+export default function TabEdit({ formData, classrooms }: any) {
     const form = useForm({
         id: formData.id,
         title: formData.title,
@@ -372,6 +374,9 @@ export default function TabEdit({ formData }: any) {
         show_score_immediately: formData.show_score_immediately ?? true,
         allow_answer_review: formData.allow_answer_review ?? false,
         allow_exam_review: formData.allow_exam_review ?? true,
+        pass_score: (formData.pass_score ?? '') as number | '',
+        max_retakes: (formData.max_retakes ?? 1) as number | '',
+        classroom_ids: (formData.classrooms ?? []).map((c: any) => c.id) as number[],
         questions: formData.questions,
     });
 
@@ -558,6 +563,13 @@ const handleGoogleFormImport = useCallback(
                     helperText={form.errors.description}
                 />
 
+                <ClassroomSelect
+                    classrooms={classrooms ?? []}
+                    value={form.data.classroom_ids}
+                    error={(form.errors as any).classroom_ids}
+                    onChange={(ids) => form.setData('classroom_ids', ids)}
+                />
+
                 <TimeLimitSetting
                     value={form.data.time_limit_minutes}
                     error={(form.errors as any).time_limit_minutes}
@@ -575,6 +587,14 @@ const handleGoogleFormImport = useCallback(
                     allowAnswerReview={form.data.allow_answer_review ?? false}
                     allowExamReview={form.data.allow_exam_review ?? true}
                     onChange={(key, value) => form.setData(key, value)}
+                />
+
+                <RetakeSettings
+                    passScore={form.data.pass_score}
+                    maxRetakes={form.data.max_retakes}
+                    totalPoints={form.data.questions.reduce((sum: number, q: any) => sum + (Number(q.point) || 0), 0)}
+                    errors={form.errors as any}
+                    onChange={(key, value) => form.setData(key, value as any)}
                 />
 
                 <Box

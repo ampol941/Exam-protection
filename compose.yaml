@@ -1,0 +1,53 @@
+# FormGuard ด้วย Docker: docker compose up -d --build
+# ค่าตั้งค่าทั้งหมดอยู่ใน .env.docker (คัดลอกจาก .env.docker.example)
+# วิธีใช้เต็ม: docs/DEPLOYMENT.md หัวข้อ "ติดตั้งด้วย Docker"
+
+services:
+  # เว็บ (Apache + PHP) รัน migration ให้ทุกครั้งที่เริ่ม
+  app:
+    build: .
+    image: formguard-app
+    restart: unless-stopped
+    env_file: .env.docker
+    environment:
+      RUN_MIGRATIONS: "true"
+    ports:
+      - "${APP_PORT:-8080}:80"
+    volumes:
+      - storage:/var/www/html/storage
+      - uploads:/var/www/html/public/uploads
+    depends_on:
+      - db
+
+  # งานตามเวลา: backup รายวัน และลบการแจ้งเตือนเก่า (routes/console.php)
+  scheduler:
+    image: formguard-app
+    restart: unless-stopped
+    env_file: .env.docker
+    command: ["php", "artisan", "schedule:work"]
+    volumes:
+      - storage:/var/www/html/storage
+      # backup ต้องเห็นรูปข้อสอบด้วย
+      - uploads:/var/www/html/public/uploads
+    depends_on:
+      - app
+      - db
+
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    env_file: .env.docker
+    # mysqldump ในคอนเทนเนอร์ app เป็นของ MariaDB ใช้รหัสผ่านแบบ native ให้ backup ต่อได้แน่นอน
+    command: ["--default-authentication-plugin=mysql_native_password", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  db:        # ฐานข้อมูล
+  storage:   # ไฟล์บทเรียน งานที่ส่ง log และ session (storage/)
+  uploads:   # รูปในข้อสอบ (public/uploads)

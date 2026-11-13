@@ -77,7 +77,7 @@ export default function Show(props: any) {
     );
 }
 
-function ExamPage({ exam, questions, questions_count, time_limit_minutes, deadline, server_now, exam_closed }: any) {
+function ExamPage({ exam, questions, questions_count, time_limit_minutes, deadline, server_now, exam_closed, attempt_label }: any) {
     const theme = useTheme();
     const { auth } = usePage().props;
     const { errors } = usePage().props;
@@ -725,25 +725,30 @@ function ExamPage({ exam, questions, questions_count, time_limit_minutes, deadli
         return "ละเมิดกติกาการควบคุมหน้าจอสอบ";
     };
 
+    // ชนิดเดียวกันภายใน 10 วินาทีส่งครั้งเดียว (ออกจากหน้าสอบครั้งเดียวอาจยิงหลายเหตุการณ์ และ heartbeat ยิงซ้ำ)
+    const lastCheatReportRef = useRef<Record<string, number>>({});
+
+    /**
+     * รายงานการทุจริตให้ครูเห็นในหน้าคุมสอบ นักเรียนสอบต่อได้ตามปกติ (ไม่พัก ไม่บังคับออกจากเต็มจอ)
+     * ใช้ fetch แทน router.post เพื่อไม่ให้หน้าสอบรีโหลด และ keepalive ให้ส่งถึงแม้กำลังปิดแท็บ
+     */
     const reportCheat = useCallback((type: "tab_switch" | "window_blur" | "exit_fullscreen" | "screen_resize_split") => {
-        if (isRefreshingRef.current || isReportingCheatRef.current || isLocked) return;
+        if (isRefreshingRef.current || isLocked) return;
 
-        isReportingCheatRef.current = true;
+        const now = Date.now();
+        if (now - (lastCheatReportRef.current[type] ?? 0) < 10000) return;
+        lastCheatReportRef.current[type] = now;
         setLastCheatReason(type);
-        setCheatPause(true);
 
-        router.post(
-            cheat(exam.id).url,
-            { type },
-            {
-                preserveState: true,
-                preserveScroll: true,
-            }
-        );
-
-        if (document.fullscreenElement) {
-            document.exitFullscreen().catch(() => {});
-        }
+        fetch(cheat(exam.id).url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...csrfHeaders() },
+            credentials: 'same-origin',
+            keepalive: true,
+            body: JSON.stringify({ type }),
+        }).catch(() => {
+            // เน็ตหลุด: ไม่ต้องลองใหม่ ไม่กระทบการสอบ
+        });
     }, [exam.id, isLocked]);
 
     useEffect(() => {
@@ -1394,6 +1399,12 @@ function ExamPage({ exam, questions, questions_count, time_limit_minutes, deadli
                                 </Typography>
                             </Alert>
 
+                            {attempt_label && (
+                                <Alert severity="info" sx={{ mb: 2, borderRadius: 2 }}>
+                                    <b>{attempt_label}</b> — ข้อสอบชุดเดิม ลำดับข้อสลับใหม่ คะแนนสอบแก้คิดได้ไม่เกินเกณฑ์ผ่าน
+                                </Alert>
+                            )}
+
                             <Alert
                                 severity="warning"
                                 variant="outlined"
@@ -1417,7 +1428,7 @@ function ExamPage({ exam, questions, questions_count, time_limit_minutes, deadli
 
                             {exam_closed && (
                                 <Alert severity="warning" variant="outlined" sx={{ mb: 2, borderRadius: 2 }}>
-                                    การสอบนี้ปิดแล้ว เนื่องจากอาจารย์เผยแพร่ผลสอบไปแล้ว
+                                    {attempt_label ? 'อาจารย์ปิดสอบแก้แล้ว' : 'การสอบนี้ปิดแล้ว เนื่องจากอาจารย์เผยแพร่ผลสอบไปแล้ว'}
                                 </Alert>
                             )}
 

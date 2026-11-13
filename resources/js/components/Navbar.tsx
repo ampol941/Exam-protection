@@ -18,21 +18,42 @@ import {
 import MenuIcon from "@mui/icons-material/Menu";
 import LogoutIcon from "@mui/icons-material/Logout";
 import HomeRoundedIcon from "@mui/icons-material/HomeRounded";
+import AdminPanelSettingsIcon from "@mui/icons-material/AdminPanelSettings";
+import MenuBookRoundedIcon from "@mui/icons-material/MenuBookRounded";
 import { usePage, Link, router } from "@inertiajs/react";
 import { useState } from "react";
 import { logout } from "@/routes/auth";
+import NotificationBell from "@/components/NotificationBell";
 import { profile } from "@/routes/auth/update";
 
 export default function Navbar() {
     const [open, setOpen] = useState(false);
     const { auth } = usePage().props as any;
     const user = auth?.user;
+    // /admin เป็นของ Filament ไม่ใช่หน้า Inertia จึงต้องโหลดใหม่ทั้งหน้า (ใช้ <a> ไม่ใช่ Link)
+    const isAdmin = user?.role === 'admin';
+    const student = auth?.studentAccount;
     const [confirmOpen, setConfirmOpen] = useState(false);
 
-    const handleLogout = () => router.post(logout().url);
+    // แถบเดียวกันใช้ทั้งหน้าครูและหน้านักเรียน
+    const account = user
+        ? { name: user.name, detail: user.email, home: "/forms", profileHref: profile().url, logoutUrl: logout().url }
+        : student
+          ? {
+                name: `${student.first_name} ${student.last_name}`,
+                detail: `เลขประจำตัว ${student.student_number}`,
+                home: "/student",
+                profileHref: "/student",
+                logoutUrl: "/student/logout",
+            }
+          : null;
+    const home = account?.home ?? "/forms";
+
+    const handleLogout = () => account && router.post(account.logoutUrl);
 
     const menuItems = [
-        { label: "กลับไปหน้าหลัก", href: "/forms" },
+        { label: user ? "แบบทดสอบ" : "กลับไปหน้าหลัก", href: home, Icon: HomeRoundedIcon },
+        ...(user ? [{ label: "รายวิชา", href: "/courses", Icon: MenuBookRoundedIcon }] : []),
     ];
 
     return (
@@ -54,7 +75,7 @@ export default function Navbar() {
                         height: 72,
                     }}
                 >
-                    <Link href="/forms" style={{ textDecoration: "none", color: "inherit" }}>
+                    <Link href={home} style={{ textDecoration: "none", color: "inherit" }}>
                         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                             <img
                                 src="/logo.jpg"
@@ -76,7 +97,7 @@ export default function Navbar() {
                         sx={{
                             display: { xs: "none", md: "flex" },
                             alignItems: "center",
-                            gap: 3,
+                            gap: 1.5,
                         }}
                     >
                         {menuItems.map((item) => (
@@ -85,7 +106,7 @@ export default function Navbar() {
                                 component={Link}
                                 href={item.href}
                                 variant="outlined"
-                                startIcon={<HomeRoundedIcon />}
+                                startIcon={<item.Icon />}
                                 sx={{
                                     fontWeight: 600,
                                     color: "#1976d2",
@@ -105,15 +126,35 @@ export default function Navbar() {
                             </Button>
                         ))}
 
-                        {user && (
+                        {isAdmin && (
+                            <Button
+                                component="a"
+                                href="/admin"
+                                variant="outlined"
+                                startIcon={<AdminPanelSettingsIcon />}
+                                sx={{
+                                    fontWeight: 600,
+                                    borderRadius: 2,
+                                    px: 2,
+                                    py: 0.75,
+                                    textTransform: "none",
+                                    fontSize: "0.95rem",
+                                }}
+                            >
+                                ผู้ดูแลระบบ
+                            </Button>
+                        )}
+
+                        {account && (
                             <Box sx={{ display: "flex", alignItems: "center", ml: 2, gap: 1 }}>
-                                <Link href={profile().url} style={{ textDecoration: "none", color: "inherit" }}>
+                                <NotificationBell />
+                                <Link href={account.profileHref} style={{ textDecoration: "none", color: "inherit" }}>
                                     <Box sx={{ textAlign: "right", lineHeight: 1.2 }}>
                                         <Typography sx={{ fontWeight: 600, fontSize: "0.95rem" }}>
-                                            {user.name}
+                                            {account.name}
                                         </Typography>
                                         <Typography sx={{ fontSize: "0.8rem", color: "gray" }}>
-                                            {user.email}
+                                            {account.detail}
                                         </Typography>
                                     </Box>
                                 </Link>
@@ -127,24 +168,24 @@ export default function Navbar() {
                         )}
                     </Box>
 
-                    <IconButton
-                        sx={{ display: { xs: "block", md: "none" } }}
-                        onClick={() => setOpen(true)}
-                    >
-                        <MenuIcon sx={{ fontSize: 30 }} />
-                    </IconButton>
+                    <Box sx={{ display: { xs: "flex", md: "none" }, alignItems: "center" }}>
+                        {account && <NotificationBell />}
+                        <IconButton onClick={() => setOpen(true)}>
+                            <MenuIcon sx={{ fontSize: 30 }} />
+                        </IconButton>
+                    </Box>
                 </Toolbar>
             </AppBar>
 
             <Drawer anchor="left" open={open} onClose={() => setOpen(false)}>
                 <Box sx={{ width: 240 }}>
                     <List>
-                        {user && (
-                            <Link href={profile().url} style={{ textDecoration: "none", color: "inherit" }}>
+                        {account && (
+                            <Link href={account.profileHref} style={{ textDecoration: "none", color: "inherit" }}>
                                 <Box sx={{ p: 2, pb: 1 }}>
-                                    <Typography sx={{ fontWeight: 700 }}>{user.name}</Typography>
+                                    <Typography sx={{ fontWeight: 700 }}>{account.name}</Typography>
                                     <Typography sx={{ color: "gray", fontSize: "0.85rem" }}>
-                                        {user.email}
+                                        {account.detail}
                                     </Typography>
                                 </Box>
                             </Link>
@@ -157,7 +198,7 @@ export default function Navbar() {
                                     href={item.href}
                                     onClick={() => setOpen(false)}
                                 >
-                                    <HomeRoundedIcon
+                                    <item.Icon
                                         fontSize="small"
                                         style={{ marginRight: 10, color: "#1976d2" }}
                                     />
@@ -166,7 +207,19 @@ export default function Navbar() {
                             </ListItem>
                         ))}
 
-                        {user && (
+                        {isAdmin && (
+                            <ListItem disablePadding>
+                                <ListItemButton component="a" href="/admin" onClick={() => setOpen(false)}>
+                                    <AdminPanelSettingsIcon
+                                        fontSize="small"
+                                        style={{ marginRight: 10, color: "#1976d2" }}
+                                    />
+                                    <ListItemText primary="ผู้ดูแลระบบ" />
+                                </ListItemButton>
+                            </ListItem>
+                        )}
+
+                        {account && (
                             <ListItem disablePadding>
                                 <ListItemButton onClick={() => setConfirmOpen(true)}>
                                     <LogoutIcon
