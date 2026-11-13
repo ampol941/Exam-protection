@@ -217,6 +217,71 @@ location ~ ^/(app|apps)(/|$) {
 }
 ```
 
+## ติดตั้งด้วย Docker (ทางเลือก)
+
+ใช้แทนขั้นตอน "ติดตั้งครั้งแรก" ข้างบนได้ทั้งหมด ไม่ต้องลง PHP, Apache หรือ MySQL เอง และได้ระบบเหมือนกันทุกเครื่อง
+
+| คอนเทนเนอร์ | หน้าที่ |
+|---|---|
+| `app` | เว็บ (Apache + PHP 8.3) รัน migration ให้ทุกครั้งที่เริ่ม |
+| `scheduler` | งานตามเวลา: backup รายวัน และลบการแจ้งเตือนที่อ่านแล้วเกิน 90 วัน |
+| `db` | MySQL 8.0 |
+
+ข้อมูลถาวรเก็บใน volume `db`, `storage` (ไฟล์บทเรียน งานที่ส่ง log) และ `uploads` (รูปข้อสอบ) ไม่หายเมื่อปิดหรือ build ใหม่
+
+### 1. ติดตั้ง Docker
+- Windows / Mac: ติดตั้ง Docker Desktop (Windows ต้องเปิด WSL2 ควรมี RAM 8 GB ขึ้นไป)
+- Ubuntu:
+  ```bash
+  sudo apt install docker.io docker-compose-v2
+  sudo usermod -aG docker $USER      # แล้ว log out / log in ใหม่หนึ่งครั้ง
+  ```
+
+### 2. ตั้งค่า
+```bash
+git clone https://github.com/ampol941/Exam-protection.git formguard
+cd formguard
+cp .env.docker.example .env.docker
+nano .env.docker     # ตั้ง APP_URL, DB_PASSWORD = MYSQL_PASSWORD, MYSQL_ROOT_PASSWORD, BACKUP_ARCHIVE_PASSWORD
+docker compose build
+docker compose run --rm --no-deps app php artisan key:generate --show
+```
+นำค่าที่ได้ (ขึ้นต้นด้วย `base64:`) ไปใส่ `APP_KEY` ใน `.env.docker` ถ้าย้ายจากเครื่องเดิม ใช้ `APP_KEY` เดิมแทน
+
+### 3. เปิดระบบและสร้างผู้ดูแล
+```bash
+docker compose up -d
+docker compose exec app php artisan user:save admin@example.ac.th --name="ผู้ดูแลระบบ" --role=admin
+```
+เปิดเว็บที่ `http://IP-ของเครื่อง:8080` ถ้าต้องการพอร์ตอื่น รัน `APP_PORT=80 docker compose up -d`
+
+### 4. ย้ายข้อมูลจากเครื่องเดิม (ถ้ามี)
+ที่เครื่องเดิม เตรียมไฟล์ตามหัวข้อ "ย้ายข้อมูลจากเครื่องเดิม" ด้านล่าง (`formguard.sql`, `uploads.tar.gz`, `private.tar.gz`) แล้วที่เครื่องใหม่:
+```bash
+docker compose exec -T db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' < formguard.sql
+docker compose exec -T app tar xzf - -C public < uploads.tar.gz
+docker compose exec -T app tar xzf - -C storage/app < private.tar.gz
+docker compose exec app chown -R www-data:www-data public/uploads storage/app/private
+docker compose restart app     # รัน migration ที่ยังไม่ได้รันกับข้อมูลเดิม
+```
+
+### คำสั่งที่ใช้บ่อย
+| ต้องการ | คำสั่ง |
+|---|---|
+| ดูสถานะ | `docker compose ps` |
+| ดู log | `docker compose logs -f app` |
+| ปิด (ข้อมูลยังอยู่) | `docker compose down` |
+| อัปเดตเป็นโค้ดใหม่ | `git pull && docker compose up -d --build` |
+| แก้ `.env.docker` แล้ว | `docker compose up -d` (สร้างคอนเทนเนอร์ใหม่ด้วยค่าใหม่) |
+| คำสั่ง artisan | `docker compose exec app php artisan ...` |
+| สำรองฐานข้อมูลด้วยมือ | `docker compose exec -T db sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction "$MYSQL_DATABASE"' > backup.sql` |
+
+**อย่ารัน `docker compose down -v`** ตัวเลือก `-v` ลบ volume คือลบฐานข้อมูลและไฟล์ทั้งหมด
+
+### HTTPS และ proxy
+- คอนเทนเนอร์ให้บริการแบบ http บนพอร์ต 8080 ถ้าใช้สอบผ่านอินเทอร์เน็ต ให้วาง nginx, Caddy หรือ Cloudflare Tunnel ไว้ข้างหน้าเพื่อทำ HTTPS แล้วตั้ง `APP_URL` เป็น `https://...`
+- `TRUSTED_PROXIES` ใน `.env.docker` เชื่อ proxy บนเครื่องเดียวกันที่เข้ามาทางเครือข่าย Docker (`172.16.0.0/12`) แล้ว ถ้า proxy อยู่เครื่องอื่น เพิ่ม IP ของเครื่องนั้น
+
 ## ย้ายข้อมูลจากเครื่องเดิม
 
 ```bash

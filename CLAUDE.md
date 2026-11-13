@@ -27,7 +27,15 @@ php artisan reverb:start
 
 # Clear all Laravel caches
 php artisan optimize:clear
+
+# Docker (Apache + PHP 8.3, MySQL 8.0, scheduler). Settings live in .env.docker (from .env.docker.example).
+docker compose up -d --build
 ```
+- **Docker notes** (`Dockerfile`, `compose.yaml`, `docker/`):
+  - The build stage needs PHP and Node, because the Wayfinder Vite plugin runs `php artisan wayfinder:generate` during `npm run build`.
+  - `docker/entrypoint.sh` refuses to start without `APP_KEY`, waits for the database, runs migrations only in `app` (`RUN_MIGRATIONS=true`), and caches config, routes, and events. It does not cache views: `view:cache` fails on Laravel's own exception views.
+  - Artisan runs as `www-data`, so files under `storage/` stay writable by Apache.
+  - MySQL uses `mysql_native_password`, because the image's `mysqldump` comes from MariaDB.
 
 ## 3. Core Architecture & Custom Features
 
