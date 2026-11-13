@@ -27,6 +27,20 @@ class Course extends Model
 
     protected static function booted(): void
     {
+        // เปลี่ยนครูผู้สอน: ข้อสอบในรายวิชาย้ายตามไปด้วย ไม่อย่างนั้นครูใหม่จะคุมสอบและตรวจข้อสอบเหล่านั้นไม่ได้
+        static::updated(function (Course $course) {
+            if (! $course->wasChanged('owner_id')) {
+                return;
+            }
+            $examIds = $course->items()->where('itemable_type', CourseItem::EXAM)->pluck('itemable_id');
+            if ($examIds->isEmpty()) {
+                return;
+            }
+            $formIds = ExamSession::whereIn('id', $examIds)->pluck('form_id');
+            Form::whereIn('id', $formIds)->update(['owner_id' => $course->owner_id]);
+            ExamSession::whereIn('id', $examIds)->update(['teacher_id' => $course->owner_id]);
+        });
+
         // บทเรียนถูกลบตามรายวิชาที่ระดับฐานข้อมูล แต่ไฟล์แนบอยู่บนดิสก์ ต้องลบเอง
         static::deleting(function (Course $course) {
             $course->lessons()->with('attachments')->get()

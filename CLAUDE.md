@@ -195,6 +195,8 @@ php artisan optimize:clear
 - **Structure**:
   - `AcademicTerm` (one `is_current`) and `Subject` (unique `code`, shared by all teachers) are managed in `/admin`.
   - `Course` belongs to a subject, a term, and an owner, with `status` `draft` / `published` / `archived`.
+  - The owner is the teacher who teaches the course. Teachers see and manage only courses they own.
+  - Admins reassign teachers in `/admin/courses` (`CourseResource`), one at a time or with a bulk action. Changing `owner_id` also moves the course's exam forms (`forms.owner_id`, `exam_sessions.teacher_id`) through `Course::booted`, so the new teacher can monitor and grade them.
   - `CourseSection` → `CourseItem`, which is polymorphic through the morph map in `AppServiceProvider`: `lesson` → `Lesson`, `exam` → `ExamSession`, `assignment` → `Assignment`. Attachments can also belong to a `submission` (`AssignmentSubmission`).
 - **Enrollment** (`App\Services\CourseEnrollmentService`):
   - Teachers assign classrooms (`classroom_course`), and every student in them gets an `enrollments` row.
