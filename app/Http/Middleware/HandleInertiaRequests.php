@@ -53,6 +53,15 @@ class HandleInertiaRequests extends Middleware
             ],
             // กระดิ่งแจ้งเตือนของครูหรือนักเรียนที่ล็อกอินอยู่
             'notifications' => fn () => \App\Http\Controllers\NotificationController::summary(),
+            // ลิงก์แบบสอบถาม ส่งเฉพาะ http(s) เพื่อไม่ให้ค่าแปลกใน .env กลายเป็นลิงก์ที่รันสคริปต์ได้
+            'feedbackUrl' => self::feedbackUrl(),
         ];
+    }
+
+    public static function feedbackUrl(): ?string
+    {
+        $url = trim((string) config('services.feedback_form.url'));
+
+        return preg_match('#^https?://#i', $url) ? $url : null;
     }
 }

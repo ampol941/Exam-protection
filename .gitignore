@@ -34,3 +34,9 @@ yarn-error.log
 # ไฟล์ที่ผู้ใช้อัปโหลด (รูปข้อสอบ)
 /public/uploads/*
 !/public/uploads/.gitkeep
+
+# ไฟล์ส่งออกตอนย้ายเครื่อง (docs/MIGRATION-GUIDE.pdf) มีข้อมูลนักเรียน ห้าม commit
+/formguard.sql
+/backup.sql
+/uploads.tar.gz
+/private.tar.gz

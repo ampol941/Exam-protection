@@ -300,6 +300,17 @@ docker compose up -d --build
   - `?result=failed` lists only the latest round of students who have not passed.
   - `retakeSettings` is polled alongside `participants`.
 
+### D13. Satisfaction Survey Link (2026-11-26)
+- The Google Form URL comes from `config('services.feedback_form.url')` (`FEEDBACK_FORM_URL`, defaulting to the college survey). An empty value hides it everywhere.
+- `HandleInertiaRequests::feedbackUrl()` shares it as `feedbackUrl`, but only if it starts with http(s).
+- It appears in four places, through `resources/js/components/FeedbackPrompt.tsx`:
+  - a "แบบสอบถาม" button in `Navbar` (desktop and drawer)
+  - a prompt card on the student dashboard
+  - a prompt card on the teacher form list
+  - a prompt card on the exam result page
+- The cards hide for 3 days on "ไว้ทีหลัง" and stay hidden once opened, until the URL changes (`localStorage`).
+- Never show it on `exams/show.tsx`: switching to the form would be logged as a cheat.
+
 ### E. Exam Import Engines
 1. **Google Forms Import (`App\Http\Controllers\GoogleFormController`)**:
    - **Public Link Parser (No OAuth Required)**: Parses public `docs.google.com/forms/.../viewform` or `forms.gle` links via `FB_PUBLIC_LOAD_DATA_` scraping, extracting questions, choices, images, and scores (defaulting to 1 point).

@@ -26,3 +26,8 @@ resources/js/wayfinder
 tests
 .phpunit.cache
 docs/*.docx
+# ไฟล์ส่งออกตอนย้ายเครื่อง มีข้อมูลนักเรียน
+formguard.sql
+backup.sql
+uploads.tar.gz
+private.tar.gz

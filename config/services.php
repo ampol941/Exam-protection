@@ -35,4 +35,10 @@ return [
         ],
     ],
 
+    // แบบสอบถามความพึงพอใจ (Google Form) แสดงในแถบเมนู หน้าหลักนักเรียนและครู และหน้าผลสอบ
+    // ตั้ง FEEDBACK_FORM_URL= (ว่าง) เพื่อซ่อนทุกจุด
+    'feedback_form' => [
+        'url' => env('FEEDBACK_FORM_URL', 'https://docs.google.com/forms/d/e/1FAIpQLSebMCu1nk5pC2qibWmOEex2FK2CdrfEI4EutbmtcRTglO976w/viewform'),
+    ],
+
 ];

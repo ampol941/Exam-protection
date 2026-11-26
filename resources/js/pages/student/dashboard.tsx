@@ -26,6 +26,7 @@ import QuizOutlinedIcon from '@mui/icons-material/QuizOutlined';
 import InAppBrowserGuard from '@/components/exams/InAppBrowserGuard';
 import NotificationBell from '@/components/NotificationBell';
 import { useInAppBrowser } from '@/lib/inAppBrowser';
+import FeedbackPrompt from '@/components/FeedbackPrompt';
 
 type Exam = {
     id: string;
@@ -228,6 +229,8 @@ export default function StudentDashboard({ courses, student, pending, done }: Pr
                         </Stack>
                     </CardContent>
                 </Card>
+
+                <FeedbackPrompt />
 
                 {flash?.error && (
                     <Alert severity="error" sx={{ mb: 2 }}>

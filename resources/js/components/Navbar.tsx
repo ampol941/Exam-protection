@@ -20,11 +20,13 @@ import LogoutIcon from "@mui/icons-material/Logout";
 import HomeRoundedIcon from "@mui/icons-material/HomeRounded";
 import AdminPanelSettingsIcon from "@mui/icons-material/AdminPanelSettings";
 import MenuBookRoundedIcon from "@mui/icons-material/MenuBookRounded";
+import RateReviewOutlinedIcon from "@mui/icons-material/RateReviewOutlined";
 import { usePage, Link, router } from "@inertiajs/react";
 import { useState } from "react";
 import { logout } from "@/routes/auth";
 import NotificationBell from "@/components/NotificationBell";
 import { profile } from "@/routes/auth/update";
+import { useFeedbackUrl } from "@/components/FeedbackPrompt";
 
 export default function Navbar() {
     const [open, setOpen] = useState(false);
@@ -34,6 +36,7 @@ export default function Navbar() {
     const isAdmin = user?.role === 'admin';
     const student = auth?.studentAccount;
     const [confirmOpen, setConfirmOpen] = useState(false);
+    const feedbackUrl = useFeedbackUrl();
 
     // แถบเดียวกันใช้ทั้งหน้าครูและหน้านักเรียน
     const account = user
@@ -126,6 +129,29 @@ export default function Navbar() {
                             </Button>
                         ))}
 
+                        {feedbackUrl && (
+                            <Button
+                                component="a"
+                                href={feedbackUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                variant="contained"
+                                color="secondary"
+                                disableElevation
+                                startIcon={<RateReviewOutlinedIcon />}
+                                sx={{
+                                    fontWeight: 600,
+                                    borderRadius: 2,
+                                    px: 2,
+                                    py: 0.75,
+                                    textTransform: "none",
+                                    fontSize: "0.95rem",
+                                }}
+                            >
+                                แบบสอบถาม
+                            </Button>
+                        )}
+
                         {isAdmin && (
                             <Button
                                 component="a"
@@ -215,6 +241,24 @@ export default function Navbar() {
                                         style={{ marginRight: 10, color: "#1976d2" }}
                                     />
                                     <ListItemText primary="ผู้ดูแลระบบ" />
+                                </ListItemButton>
+                            </ListItem>
+                        )}
+
+                        {feedbackUrl && (
+                            <ListItem disablePadding>
+                                <ListItemButton
+                                    component="a"
+                                    href={feedbackUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={() => setOpen(false)}
+                                >
+                                    <RateReviewOutlinedIcon
+                                        fontSize="small"
+                                        style={{ marginRight: 10, color: "#9c27b0" }}
+                                    />
+                                    <ListItemText primary="ทำแบบสอบถาม" />
                                 </ListItemButton>
                             </ListItem>
                         )}

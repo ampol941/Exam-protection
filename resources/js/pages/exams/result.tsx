@@ -23,6 +23,7 @@ import LockClockIcon from '@mui/icons-material/LockClock';
 import MenuBookIcon from '@mui/icons-material/MenuBook';
 
 import ExamReview, { type ExamReviewItem } from '@/components/exams/ExamReview';
+import FeedbackPrompt from '@/components/FeedbackPrompt';
 
 type ReviewChoice = { id: string; text: string; is_correct: boolean; selected: boolean };
 type ReviewItem = {
@@ -296,6 +297,8 @@ export default function Result({
                     )}
 
                     {retake && <RetakePanel examId={id} retake={retake} />}
+
+                    <FeedbackPrompt compact />
 
                     {reviewPending && (
                         <Alert icon={<LockClockIcon />} severity="info" variant="outlined" sx={{ mt: 3, textAlign: 'left', borderRadius: 2 }}>

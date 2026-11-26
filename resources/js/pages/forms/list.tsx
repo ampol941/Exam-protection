@@ -40,6 +40,7 @@ import FormSearch from "@/components/forms/list/FormSearch";
 import ShareLinkDialog from "@/components/forms/edit/tabSession/ShareLinkDialog";
 import useFormList from "@/hooks/useFormList";
 import { destroy } from "@/actions/App/Http/Controllers/FormController";
+import FeedbackPrompt from "@/components/FeedbackPrompt";
 
 const SlideTransition = forwardRef(function Transition(props: any, ref: any) {
     return <Slide direction="up" ref={ref} {...props} />;
@@ -202,6 +203,8 @@ export default function FormListPage({ forms }: any) {
                     </Link>
                 </Stack>
             </Paper>
+
+            <FeedbackPrompt />
 
             {/* Search Box */}
             <FormSearch search={search} setSearch={setSearch} />
