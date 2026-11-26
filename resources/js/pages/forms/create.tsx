@@ -363,7 +363,9 @@ function GoogleFormImportDialog({ open, onClose, onImport }: any) {
     );
 }
 
-export default function Create({ classrooms }: { classrooms?: Classroom[] }) {
+type CourseTarget = { id: number; title: string; subject_code: string };
+
+export default function Create({ classrooms, course }: { classrooms?: Classroom[]; course?: CourseTarget | null }) {
     const {
         form,
         addQuestion,
@@ -393,7 +395,11 @@ export default function Create({ classrooms }: { classrooms?: Classroom[] }) {
         return !Array.isArray(q.choices) || !q.choices.some((c: any) => Boolean(c.is_correct));
     }).length;
 
-    const handleSave = () => form.post(store().url);
+    // สร้างจากหน้ารายวิชา: เซิร์ฟเวอร์เพิ่มแบบทดสอบเข้ารายวิชาให้ แล้วกลับไปหน้ารายวิชา
+    const handleSave = () => {
+        if (course) form.transform((data: any) => ({ ...data, course_id: course.id }));
+        form.post(store().url);
+    };
 
         const handleWordImport = useCallback(
         (data: any) => {
@@ -514,6 +520,12 @@ const handleGoogleFormImport = useCallback(
                 <Tab label="สร้างแบบทดสอบ" />
             </Tabs>
 
+            {course && (
+                <Alert severity="info" sx={{ mb: 2, borderRadius: 2 }}>
+                    แบบทดสอบนี้จะเข้ารายวิชา <b>{course.subject_code} {course.title}</b> นักเรียนที่ลงทะเบียนรายวิชาเข้าสอบได้โดยไม่ต้องเลือกชั้นเรียน
+                </Alert>
+            )}
+
             {/* Header */}
             <Paper sx={{ p: { xs: 2, sm: 4 }, borderTop: '8px solid #673ab7', borderRadius: 3 }}>
                 <TextField
@@ -536,12 +548,14 @@ const handleGoogleFormImport = useCallback(
                     onChange={(e) => form.setData('description', e.target.value)}
                 />
 
-                <ClassroomSelect
-                    classrooms={classrooms ?? []}
-                    value={form.data.classroom_ids}
-                    error={(form.errors as any).classroom_ids}
-                    onChange={(ids) => form.setData('classroom_ids', ids)}
-                />
+                {!course && (
+                    <ClassroomSelect
+                        classrooms={classrooms ?? []}
+                        value={form.data.classroom_ids}
+                        error={(form.errors as any).classroom_ids}
+                        onChange={(ids) => form.setData('classroom_ids', ids)}
+                    />
+                )}
 
                 <TimeLimitSetting
                     value={form.data.time_limit_minutes}

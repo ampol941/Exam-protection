@@ -199,13 +199,19 @@ docker compose up -d --build
 - **Restoring needs two things that are not in the archive**: the password and a copy of `.env`. Store them separately.
 - To test without touching Google Drive, override `backup.backup.destination.disks` with a local disk and run `backup:run --only-to-disk`.
 
-### D10. E-Learning Courses (Phases 1–3, 2026-11-11)
+### D10. Courses = Exams per Subject (2026-11-26)
+- **Exam-only since 2026-11-26**: lessons, attachments, assignments, the gradebook, attendance, announcements, and the discussion board were removed, along with their tables (migration `2026_11_26_000001_reduce_courses_to_exams`).
+  - The old code lives on branch `archive/elearning`.
+  - Do not re-add any of it without asking.
 - **Structure**:
   - `AcademicTerm` (one `is_current`) and `Subject` (unique `code`, shared by all teachers) are managed in `/admin`.
-  - `Course` belongs to a subject, a term, and an owner, with `status` `draft` / `published` / `archived`.
+  - `Course` belongs to a subject, a term, and an owner, with `status` `draft` / `published` (shown as "เปิดสอบ") / `archived`.
   - The owner is the teacher who teaches the course. Teachers see and manage only courses they own.
   - Admins reassign teachers in `/admin/courses` (`CourseResource`), one at a time or with a bulk action. Changing `owner_id` also moves the course's exam forms (`forms.owner_id`, `exam_sessions.teacher_id`) through `Course::booted`, so the new teacher can monitor and grade them.
-  - `CourseSection` → `CourseItem`, which is polymorphic through the morph map in `AppServiceProvider`: `lesson` → `Lesson`, `exam` → `ExamSession`, `assignment` → `Assignment`. Attachments can also belong to a `submission` (`AssignmentSubmission`).
+- **Course items**:
+  - `CourseItem` is one exam in a course: `itemable_type = 'exam'` → `ExamSession`, with `order` and `is_published`. There are no sections.
+  - An exam can be in only one course (unique `itemable_type, itemable_id`).
+  - Deleting a form deletes its items (`Form::booted`). Deleting a course or removing an item never deletes the exam.
 - **Enrollment** (`App\Services\CourseEnrollmentService`):
   - Teachers assign classrooms (`classroom_course`), and every student in them gets an `enrollments` row.
   - `Student::booted` enrolls new or moved students into their classroom's non-archived courses.
@@ -213,49 +219,20 @@ docker compose up -d --build
 - **Access** (`App\Services\StudentAccess`):
   - Students see enrolled, non-draft courses and only published items.
   - A student can sit an exam if the form is assigned to their classroom **or** it is a published item in one of their courses. `showJoin` and the dashboard both use this.
-  - An exam can be in only one course (unique `itemable_type, itemable_id`).
-- **Lessons**:
-  - Content is plain text, rendered escaped (`RichText.tsx`, which links http(s) URLs). Do not render lesson HTML.
-  - `video_url` must be http(s). YouTube links embed via `youtube-nocookie.com` (`Lesson::youtubeEmbedUrl`).
-  - Files go in `attachments` on the private `local` disk (`storage/app/private/lessons/{id}`) with content-based extensions, up to 10 files of 20 MB each.
-  - `AttachmentController` serves files only to the course owner or enrolled students whose lesson is published. PDFs and images open inline; everything else downloads.
-  - Deleting a lesson, section, or course removes its files through model events. Removing an exam item never deletes the exam.
-- **Progress** (`App\Services\CourseProgressService`): a lesson counts once it is marked complete (`lesson_progress.completed_at`), and an exam counts once the participant is `finished`.
-- **Routes**:
-  - Teachers: `/courses/*` under `auth:web` with `scopeBindings()`. Lesson updates use POST, because they are multipart.
-  - Students: `/student/courses/{course}` and `/student/courses/{course}/lessons/{lesson}`.
-  - Archived courses are read-only for students.
-- **Assignments (phase 2)**:
-  - `Assignment` is a `CourseItem` of type `assignment`, with `max_score`, `due_at` (Asia/Bangkok), `allow_late`, and instruction files.
-  - Students submit text and/or up to 5 files (`StudentAssignmentController`, row-locked). They can resubmit until graded, or until the deadline when `allow_late` is off.
-  - Teachers grade one student at a time (`AssignmentController`, `/courses/{course}/assignments/{assignment}`). `score: null` returns the work for resubmission.
-  - Submission files are visible only to the owner student and the course teacher (`AttachmentController`).
-  - `AttachmentStorage` holds the shared file rules (20 MB each, content-based extension, private disk).
-- **Gradebook (phase 2)** (`App\Services\GradebookService`, `GradebookController`, `/courses/{course}/grades`):
-  - Each column is a `grade_items` row. Assignment and exam columns are created and removed by `CourseItem` events. `manual` columns store their scores in `grades`.
-  - Each column has `points` (its weight), defaulting to the source's full score. A column contributes `score / max × points`, and missing scores count as 0.
-  - The grade comes from the percentage of total points, on the vocational scale `GradebookService::SCALE` (80→4 … <50→0).
-  - `course_grade_overrides` holds special results that replace the computed grade (ขร. มส. มผ. ผ. ถ.).
-  - Excel export uses `toBrowser()`, so tests must not hit it in-process.
-  - Students see item scores right away, with exam scores following the form's `show_score_immediately` / release rules. They see the total and grade only after `courses.grades_released_at` is set.
-- **Attendance (phase 3)** (`AttendanceController`, `App\Services\AttendanceService`, `/courses/{course}/attendance`):
-  - A roll book: rows are students, columns are `attendance_sessions`.
-  - A new session marks every enrolled student `present`. Tapping a cell cycles present → late → absent → leave.
-  - present and late count as attended. Under 80% (`MIN_PERCENT`) is flagged "เสี่ยง มส." on the attendance page, the gradebook, and the student course page.
-  - The teacher sets มส. in the gradebook. It is never applied automatically.
-- **Announcements (phase 3)**: per course, teacher only (`AnnouncementController`). They appear on the student course page and notify students.
-- **Discussion board (phase 3)** (`DiscussionController`, `/discuss/{course}`):
-  - Shared by the course owner (guard `web`) and enrolled students (guard `student_account`). `App\Support\CurrentActor` returns whichever is logged in.
-  - Authors are polymorphic (`user` / `student` in the morph map).
-  - Teachers pin, lock, and delete; authors delete their own posts. Archived courses are read-only.
-- **Notifications (phase 3)**:
+- **Teacher pages** (`CourseController`, `CourseExamController`, `resources/js/pages/courses/*`):
+  - `/courses/{course}` lists the course's exams. Teachers reorder them, hide or show them, open the monitor or editor, and remove them from the course.
+  - "สร้างข้อสอบใหม่ในรายวิชานี้" opens `/forms/create?course={id}`. `FormController::store` takes `course_id` (owner only, else 403) and attaches the new form with `CourseExamController::attachForm`. The classroom picker is hidden in that case.
+  - `/courses/{course}/scores` is "สรุปคะแนนสอบ": students × exams using `ExamAttemptService::summaries()` (counted scores), with an Excel export (`toBrowser()`, so tests must not hit it in-process). There is no grade calculation.
+- **Student pages**:
+  - The dashboard (`StudentDashboardController`) lists "รายวิชาของฉัน" with exam and pending counts, then every pending and finished exam, each with its subject code.
+  - `/student/courses/{course}` (`StudentCourseController`) lists that course's published exams in the teacher's order. Exam cards come from `App\Services\StudentExamCards` (shared by both pages) and render with `components/student/ExamCard.tsx`.
+- **Notifications**:
   - `App\Notifications\CourseActivity` uses the database channel only and is **not queued**, because no queue worker runs.
-  - `App\Services\CourseNotifier` notifies students only for `published` courses. URLs are relative paths (`route(..., false)`), because the site is reached by several hosts.
-  - Triggers: an announcement, an item becoming visible (`CourseItem::saved`), a graded or returned assignment, the first grade release, a new thread (student → teacher, teacher → students), and a reply (to the thread author, plus the teacher when a student replies).
+  - `CourseNotifier::examPublished` notifies students of a `published` course when an exam item becomes visible (`CourseItem::saved`). The retake notice (D12) uses the same notification.
+  - URLs are relative paths (`route(..., false)`), because the site is reached by several hosts.
   - The bell (`NotificationBell.tsx`) reads the shared prop `notifications`. `POST /notifications/{id}/open` only redirects to internal paths.
   - Read notifications older than 90 days are pruned daily (`routes/console.php`).
 - **Tests**: `actingAs($student, 'student_account')` switches the default guard. Afterwards, use `actingAs($teacher, 'web')`.
-- **Not done yet**: co-teachers, self-enrollment with a key, file attachments in the forum, and email/LINE notifications.
 
 ### D11. Importing Students & Subjects (Phase 4, 2026-11-11)
 - **Where**: the admin page `/admin/import-data` (`App\Filament\Pages\ImportData`), or `php artisan import:data students|subjects file.xlsx [--dry-run] [--no-update] [--no-create-classrooms]`.
@@ -283,7 +260,7 @@ docker compose up -d --build
   - Each round is its own `ExamParticipant`, with `attempt` 1 = first sitting. Unique indexes are `(exam_session_id, student_id, attempt)` and `(exam_session_id, number, attempt)`.
   - A round has its own answers, timer, cheat log, and a fresh question shuffle.
 - **Counted score** (`App\Services\ExamAttemptService::effectiveScore`): max(first-round score, each retake score capped at `pass_score`). For example 5→9 counts 6, and 5→4 keeps 5.
-  - Use `ExamAttemptService::summaries()` wherever a student's exam score matters: the gradebook, the student dashboard, the monitor result column, and the summary export. Never read `exam_participants.score` across rounds directly.
+  - Use `ExamAttemptService::summaries()` wherever a student's exam score matters: the course score summary, the student dashboard, the monitor result column, and the summary export. Never read `exam_participants.score` across rounds directly.
 - **Who may retake** (`retakeBlocker`):
   - The teacher has opened retakes (`exam_sessions.retake_opened_at`, monitor button `POST /exams/{exam}/retake/open|close`).
   - The latest round is finished, and the counted score is below `pass_score`.
@@ -336,8 +313,8 @@ docker compose up -d --build
 - `app/Http/Controllers/FormController.php` — Form CRUD, image upload, auto `ExamSession` provisioning, and link sharing.
 - `app/Http/Controllers/GoogleFormController.php` — Public-link Google Form importer.
 - `app/Http/Controllers/WordImportController.php` & `app/Services/WordExamParserService.php` — Word `.docx` exam & image parser.
-- `resources/js/pages/student/*` — Student login, registration, dashboard, and course/lesson pages.
-- `app/Http/Controllers/CourseController.php`, `CourseContentController.php`, `StudentCourseController.php`, `AttachmentController.php` & `resources/js/pages/courses/*`, `pages/discussions/*` — E-Learning courses (D10).
+- `resources/js/pages/student/*` — Student login, registration, dashboard, and course pages.
+- `app/Http/Controllers/CourseController.php`, `CourseExamController.php`, `StudentCourseController.php` & `resources/js/pages/courses/*` — Courses as exams per subject (D10).
 - `resources/js/pages/exams/show.tsx` — Student exam-taking interface with anti-cheat sensors & autosave queue.
 - `resources/js/pages/exams/monitor.tsx` — Real-time teacher proctoring dashboard (Echo + 3s auto-sync).
 - `resources/js/pages/forms/list.tsx` & `edit.tsx` — Form management, Word/Google import dialogs, and QR Code share modal.

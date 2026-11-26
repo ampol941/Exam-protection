@@ -27,7 +27,7 @@ export default function CourseIndex({ courses, hasTerms }: { courses: Course[]; 
             <Head title="รายวิชา" />
             <PageHeader
                 title="รายวิชาของฉัน"
-                subtitle="สร้างรายวิชา ใส่บทเรียนและข้อสอบ แล้วมอบให้ชั้นเรียน นักเรียนในชั้นจะลงทะเบียนให้อัตโนมัติ"
+                subtitle="รายวิชาที่คุณสอน ใส่ข้อสอบของแต่ละวิชา แล้วมอบให้ชั้นเรียน นักเรียนในชั้นจะลงทะเบียนให้อัตโนมัติ"
                 actions={
                     <Button component={Link} href="/courses/create" variant="contained" disabled={!hasTerms} sx={{ borderRadius: 2, fontWeight: 600 }}>
                         + สร้างรายวิชา
@@ -51,7 +51,7 @@ export default function CourseIndex({ courses, hasTerms }: { courses: Course[]; 
                         ยังไม่มีรายวิชา
                     </Typography>
                     <Typography variant="body2" color="text.disabled" sx={{ mb: 3 }}>
-                        เริ่มจากสร้างรายวิชาแรก แล้วเพิ่มบทเรียนหรือนำแบบทดสอบที่มีอยู่เข้ามา
+                        เริ่มจากสร้างรายวิชาแรก แล้วสร้างข้อสอบหรือนำแบบทดสอบที่มีอยู่เข้ามา
                     </Typography>
                     <Button component={Link} href="/courses/create" variant="outlined" sx={{ borderRadius: 2 }}>
                         + สร้างรายวิชา
@@ -90,7 +90,7 @@ export default function CourseIndex({ courses, hasTerms }: { courses: Course[]; 
                                                         </Stack>
                                                         <Stack direction="row" spacing={0.5} alignItems="center">
                                                             <ListAltOutlinedIcon fontSize="small" />
-                                                            <Typography variant="body2">{course.items_count} รายการ</Typography>
+                                                            <Typography variant="body2">{course.items_count} ข้อสอบ</Typography>
                                                         </Stack>
                                                     </Stack>
                                                     <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>

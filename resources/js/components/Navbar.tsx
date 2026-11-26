@@ -54,10 +54,13 @@ export default function Navbar() {
 
     const handleLogout = () => account && router.post(account.logoutUrl);
 
-    const menuItems = [
-        { label: user ? "แบบทดสอบ" : "กลับไปหน้าหลัก", href: home, Icon: HomeRoundedIcon },
-        ...(user ? [{ label: "รายวิชา", href: "/courses", Icon: MenuBookRoundedIcon }] : []),
-    ];
+    // นักเรียนไม่มีปุ่ม "กลับไปหน้าหลัก": โลโก้กดกลับหน้าหลักได้ และหน้ารายวิชามีปุ่ม "หน้าหลัก" อยู่แล้ว
+    const menuItems = user
+        ? [
+              { label: "แบบทดสอบ", href: home, Icon: HomeRoundedIcon },
+              { label: "รายวิชา", href: "/courses", Icon: MenuBookRoundedIcon },
+          ]
+        : [];
 
     return (
         <>

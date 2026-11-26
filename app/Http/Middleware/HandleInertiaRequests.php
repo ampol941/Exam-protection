@@ -49,7 +49,9 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'student' => auth()->guard('student')->user(),
                 'studentAccount' => fn () => auth()->guard('student_account')->user()?->only('student_number', 'first_name', 'last_name'),
-                'user' => $request->user(),
+                // ต้องระบุ guard web: ในหน้าที่ใช้ auth:student_account ตัว middleware เปลี่ยน guard หลักเป็นนักเรียน
+                // $request->user() จึงได้นักเรียน แล้วแถบเมนูจะแสดงปุ่มของครู (กดแล้วเด้งไปหน้าล็อกอินครู)
+                'user' => auth('web')->user(),
             ],
             // กระดิ่งแจ้งเตือนของครูหรือนักเรียนที่ล็อกอินอยู่
             'notifications' => fn () => \App\Http\Controllers\NotificationController::summary(),

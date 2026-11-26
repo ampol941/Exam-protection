@@ -28,10 +28,7 @@ class AppServiceProvider extends ServiceProvider
     {
         // ชื่อสั้นในคอลัมน์ *_type แทนชื่อคลาส เปลี่ยนชื่อคลาสภายหลังได้โดยข้อมูลไม่เสีย
         \Illuminate\Database\Eloquent\Relations\Relation::morphMap([
-            'lesson' => \App\Models\Lesson::class,
             'exam' => \App\Models\ExamSession::class,
-            'assignment' => \App\Models\Assignment::class,
-            'submission' => \App\Models\AssignmentSubmission::class,
             'user' => \App\Models\User::class,
             'student' => \App\Models\Student::class,
         ]);

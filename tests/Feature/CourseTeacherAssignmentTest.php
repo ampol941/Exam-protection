@@ -65,7 +65,7 @@ test('an admin moves several courses to a teacher at once', function () {
 test('exams inside a course move to the new teacher so they can monitor and grade them', function () {
     $form = Form::create(['title' => 'สอบเว็บ', 'owner_id' => $this->thai->id]);
     $exam = $form->defaultExamSession();
-    $this->webCourse->items()->create(['course_section_id' => $this->webCourse->sections()->create(['title' => 'หน่วย 1'])->id, 'itemable_type' => 'exam', 'itemable_id' => $exam->id]);
+    $this->webCourse->items()->create(['itemable_type' => 'exam', 'itemable_id' => $exam->id]);
     $otherForm = Form::create(['title' => 'ข้อสอบอื่นของครูไทย', 'owner_id' => $this->thai->id]);
 
     $this->webCourse->update(['owner_id' => $this->web->id]);

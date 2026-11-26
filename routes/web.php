@@ -1,17 +1,10 @@
 <?php
 
 use App\Http\Controllers\AuthController;
-use App\Http\Controllers\AnnouncementController;
-use App\Http\Controllers\AssignmentController;
-use App\Http\Controllers\AttendanceController;
-use App\Http\Controllers\DiscussionController;
 use App\Http\Controllers\NotificationController;
-use App\Http\Controllers\AttachmentController;
-use App\Http\Controllers\GradebookController;
-use App\Http\Controllers\StudentAssignmentController;
 use App\Http\Controllers\ClassroomController;
-use App\Http\Controllers\CourseContentController;
 use App\Http\Controllers\CourseController;
+use App\Http\Controllers\CourseExamController;
 use App\Http\Controllers\StudentCourseController;
 use App\Http\Controllers\StudentAuthController;
 use App\Http\Controllers\StudentDashboardController;
@@ -65,11 +58,6 @@ Route::prefix('student')->group(function () {
         Route::post('/logout', [StudentAuthController::class, 'logout'])->name('student.logout');
 
         Route::get('/courses/{course}', [StudentCourseController::class, 'show'])->name('student.courses.show');
-        Route::get('/courses/{course}/lessons/{lesson}', [StudentCourseController::class, 'lesson'])->scopeBindings()->name('student.lessons.show');
-        Route::post('/courses/{course}/lessons/{lesson}/complete', [StudentCourseController::class, 'complete'])->scopeBindings()->name('student.lessons.complete');
-        Route::get('/courses/{course}/assignments/{assignment}', [StudentAssignmentController::class, 'show'])->scopeBindings()->name('student.assignments.show');
-        Route::post('/courses/{course}/assignments/{assignment}', [StudentAssignmentController::class, 'submit'])->scopeBindings()->name('student.assignments.submit');
-        Route::get('/courses/{course}/grades', [StudentCourseController::class, 'grades'])->name('student.courses.grades');
     });
 });
 
@@ -104,8 +92,8 @@ Route::middleware(['auth:web', 'throttle:100,1'])->group(function () {
     });
 });
 
-// ===== รายวิชา (ครู) =====
-// scopeBindings: หน่วย รายการ และบทเรียนใน URL ต้องเป็นของรายวิชานั้น
+// ===== รายวิชา (ครู): ข้อสอบของวิชาที่ครูสอน =====
+// scopeBindings: รายการข้อสอบใน URL ต้องเป็นของรายวิชานั้น
 Route::middleware(['auth:web', 'throttle:100,1'])->prefix('courses')->name('courses.')->scopeBindings()->group(function () {
     Route::get('/', [CourseController::class, 'index'])->name('index');
     Route::get('/create', [CourseController::class, 'create'])->name('create');
@@ -115,61 +103,18 @@ Route::middleware(['auth:web', 'throttle:100,1'])->prefix('courses')->name('cour
     Route::put('/{course}', [CourseController::class, 'update'])->name('update');
     Route::delete('/{course}', [CourseController::class, 'destroy'])->name('destroy');
 
-    Route::post('/{course}/sections', [CourseContentController::class, 'storeSection'])->name('sections.store');
-    Route::put('/{course}/sections/{section}', [CourseContentController::class, 'updateSection'])->name('sections.update');
-    Route::post('/{course}/sections/{section}/move', [CourseContentController::class, 'moveSection'])->name('sections.move');
-    Route::delete('/{course}/sections/{section}', [CourseContentController::class, 'destroySection'])->name('sections.destroy');
+    Route::post('/{course}/exams', [CourseExamController::class, 'attach'])->name('exams.attach');
+    Route::patch('/{course}/items/{item}', [CourseExamController::class, 'update'])->name('items.update');
+    Route::delete('/{course}/items/{item}', [CourseExamController::class, 'destroy'])->name('items.destroy');
 
-    // แก้บทเรียนใช้ POST เพราะส่งไฟล์แบบ multipart
-    Route::post('/{course}/lessons', [CourseContentController::class, 'storeLesson'])->name('lessons.store');
-    Route::post('/{course}/lessons/{lesson}', [CourseContentController::class, 'updateLesson'])->name('lessons.update');
-    Route::post('/{course}/exams', [CourseContentController::class, 'attachExam'])->name('exams.attach');
-    Route::post('/{course}/assignments', [CourseContentController::class, 'storeAssignment'])->name('assignments.store');
-    Route::post('/{course}/assignments/{assignment}', [CourseContentController::class, 'updateAssignment'])->name('assignments.update');
-    Route::get('/{course}/assignments/{assignment}', [AssignmentController::class, 'show'])->name('assignments.show');
-    Route::post('/{course}/assignments/{assignment}/grade', [AssignmentController::class, 'grade'])->name('assignments.grade');
-
-    Route::get('/{course}/grades', [GradebookController::class, 'index'])->name('grades.index');
-    Route::get('/{course}/grades/export', [GradebookController::class, 'export'])->name('grades.export');
-    Route::post('/{course}/grades/items', [GradebookController::class, 'storeItem'])->name('grades.items.store');
-    Route::put('/{course}/grades/items/{gradeItem}', [GradebookController::class, 'updateItem'])->name('grades.items.update');
-    Route::delete('/{course}/grades/items/{gradeItem}', [GradebookController::class, 'destroyItem'])->name('grades.items.destroy');
-    Route::post('/{course}/grades/scores', [GradebookController::class, 'saveScore'])->name('grades.scores');
-    Route::post('/{course}/grades/overrides', [GradebookController::class, 'saveOverride'])->name('grades.overrides');
-    Route::post('/{course}/grades/release', [GradebookController::class, 'release'])->name('grades.release');
-
-    Route::get('/{course}/attendance', [AttendanceController::class, 'index'])->name('attendance.index');
-    Route::post('/{course}/attendance', [AttendanceController::class, 'storeSession'])->name('attendance.store');
-    Route::put('/{course}/attendance/{attendanceSession}', [AttendanceController::class, 'updateSession'])->name('attendance.update');
-    Route::delete('/{course}/attendance/{attendanceSession}', [AttendanceController::class, 'destroySession'])->name('attendance.destroy');
-    Route::post('/{course}/attendance/{attendanceSession}/mark', [AttendanceController::class, 'mark'])->name('attendance.mark');
-
-    Route::post('/{course}/announcements', [AnnouncementController::class, 'store'])->name('announcements.store');
-    Route::put('/{course}/announcements/{announcement}', [AnnouncementController::class, 'update'])->name('announcements.update');
-    Route::delete('/{course}/announcements/{announcement}', [AnnouncementController::class, 'destroy'])->name('announcements.destroy');
-
-    Route::patch('/{course}/items/{item}', [CourseContentController::class, 'updateItem'])->name('items.update');
-    Route::delete('/{course}/items/{item}', [CourseContentController::class, 'destroyItem'])->name('items.destroy');
-});
-
-// ===== กระดานถามตอบ: ครูเจ้าของรายวิชาและนักเรียนที่ลงทะเบียนใช้ร่วมกัน DiscussionController ตรวจสิทธิ์เอง =====
-Route::prefix('discuss/{course}')->name('discussions.')->middleware('throttle:120,1')->scopeBindings()->group(function () {
-    Route::get('/', [DiscussionController::class, 'index'])->name('index');
-    Route::post('/', [DiscussionController::class, 'storeThread'])->name('store');
-    Route::get('/{thread}', [DiscussionController::class, 'show'])->name('show');
-    Route::post('/{thread}/reply', [DiscussionController::class, 'reply'])->name('reply');
-    Route::patch('/{thread}', [DiscussionController::class, 'update'])->name('update');
-    Route::delete('/{thread}', [DiscussionController::class, 'destroyThread'])->name('destroy');
-    Route::delete('/{thread}/posts/{post}', [DiscussionController::class, 'destroyPost'])->name('posts.destroy');
+    Route::get('/{course}/scores', [CourseExamController::class, 'scores'])->name('scores');
+    Route::get('/{course}/scores/export', [CourseExamController::class, 'export'])->name('scores.export');
 });
 
 Route::middleware('throttle:120,1')->group(function () {
     Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
     Route::post('/notifications/{id}/open', [NotificationController::class, 'open'])->name('notifications.open');
 });
-
-// ครูและนักเรียนใช้ลิงก์เดียวกัน AttachmentController ตรวจสิทธิ์เอง
-Route::get('/attachments/{attachment}', [AttachmentController::class, 'show'])->middleware('throttle:120,1')->name('attachments.show');
 
 Route::prefix('exams')->group(function () {
     Route::middleware(['throttle:exam'])->group(function () {

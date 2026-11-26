@@ -29,7 +29,7 @@ use Illuminate\Database\Eloquent\Model;
  */
 class CourseResource extends Resource
 {
-    private const STATUSES = ['draft' => 'ฉบับร่าง', 'published' => 'เปิดเรียน', 'archived' => 'จบภาคแล้ว'];
+    private const STATUSES = ['draft' => 'ฉบับร่าง', 'published' => 'เปิดสอบ', 'archived' => 'จบภาคแล้ว'];
 
     protected static ?string $model = Course::class;
 

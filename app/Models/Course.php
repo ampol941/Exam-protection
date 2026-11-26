@@ -9,19 +9,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * รายวิชาที่เปิดสอนในภาคเรียนหนึ่ง
- * draft = ครูเตรียมเนื้อหา นักเรียนยังไม่เห็น, published = เปิดเรียน, archived = จบภาคแล้ว ดูย้อนหลังได้อย่างเดียว
+ * รายวิชาที่เปิดสอนในภาคเรียนหนึ่ง ภายในมีรายการข้อสอบของวิชา (course_items)
+ * draft = ครูเตรียมข้อสอบ นักเรียนยังไม่เห็น, published = เปิดสอบ, archived = จบภาคแล้ว ดูย้อนหลังได้อย่างเดียว
  */
 class Course extends Model
 {
     public const STATUSES = ['draft', 'published', 'archived'];
 
-    protected $fillable = ['subject_id', 'academic_term_id', 'owner_id', 'title', 'description', 'status', 'grades_released_at'];
-
-    protected function casts(): array
-    {
-        return ['grades_released_at' => 'datetime'];
-    }
+    protected $fillable = ['subject_id', 'academic_term_id', 'owner_id', 'title', 'description', 'status'];
 
     protected $attributes = ['status' => 'draft'];
 
@@ -39,13 +34,6 @@ class Course extends Model
             $formIds = ExamSession::whereIn('id', $examIds)->pluck('form_id');
             Form::whereIn('id', $formIds)->update(['owner_id' => $course->owner_id]);
             ExamSession::whereIn('id', $examIds)->update(['teacher_id' => $course->owner_id]);
-        });
-
-        // บทเรียนถูกลบตามรายวิชาที่ระดับฐานข้อมูล แต่ไฟล์แนบอยู่บนดิสก์ ต้องลบเอง
-        static::deleting(function (Course $course) {
-            $course->lessons()->with('attachments')->get()
-                ->each(fn (Lesson $lesson) => $lesson->attachments->each->delete());
-            $course->assignments()->get()->each->purgeFiles();
         });
     }
 
@@ -74,49 +62,12 @@ class Course extends Model
         return $this->hasMany(Enrollment::class);
     }
 
-    public function sections(): HasMany
-    {
-        return $this->hasMany(CourseSection::class)->orderBy('order')->orderBy('id');
-    }
-
+    /**
+     * ข้อสอบในรายวิชา เรียงตามที่ครูจัด
+     */
     public function items(): HasMany
     {
-        return $this->hasMany(CourseItem::class);
-    }
-
-    public function lessons(): HasMany
-    {
-        return $this->hasMany(Lesson::class);
-    }
-
-    public function assignments(): HasMany
-    {
-        return $this->hasMany(Assignment::class);
-    }
-
-    public function gradeItems(): HasMany
-    {
-        return $this->hasMany(GradeItem::class)->orderBy('order')->orderBy('id');
-    }
-
-    public function gradeOverrides(): HasMany
-    {
-        return $this->hasMany(CourseGradeOverride::class);
-    }
-
-    public function attendanceSessions(): HasMany
-    {
-        return $this->hasMany(AttendanceSession::class)->orderBy('date')->orderBy('id');
-    }
-
-    public function announcements(): HasMany
-    {
-        return $this->hasMany(Announcement::class);
-    }
-
-    public function threads(): HasMany
-    {
-        return $this->hasMany(DiscussionThread::class);
+        return $this->hasMany(CourseItem::class)->orderBy('order')->orderBy('id');
     }
 
     /**
@@ -130,11 +81,6 @@ class Course extends Model
             ->get()
             ->sortBy('student_number', SORT_NATURAL)
             ->values();
-    }
-
-    public function gradesReleased(): bool
-    {
-        return $this->grades_released_at !== null;
     }
 
     public function isOwnedBy(?User $user): bool

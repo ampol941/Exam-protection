@@ -29,6 +29,16 @@ class Form extends Model
         'max_retakes',
     ];
 
+    protected static function booted(): void
+    {
+        // ข้อสอบถูกลบตามแบบทดสอบที่ระดับฐานข้อมูล แต่รายการในรายวิชาชี้ด้วย morph จึงต้องลบเอง
+        static::deleting(function (Form $form) {
+            CourseItem::where('itemable_type', CourseItem::EXAM)
+                ->whereIn('itemable_id', $form->exams()->pluck('id'))
+                ->delete();
+        });
+    }
+
     protected $attributes = [
         'shuffle_questions' => true,
         'shuffle_choices' => true,

@@ -3,24 +3,20 @@
 namespace App\Http\Controllers;
 
 use App\Models\AcademicTerm;
-use App\Models\Assignment;
 use App\Models\Classroom;
 use App\Models\Course;
 use App\Models\CourseItem;
-use App\Models\ExamSession;
 use App\Models\Form;
-use App\Models\Lesson;
 use App\Models\Subject;
 use App\Services\CourseEnrollmentService;
-use App\Services\CourseProgressService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
 /**
- * รายวิชาของครู: สร้าง ตั้งค่า มอบให้ชั้นเรียน และหน้าจัดการเนื้อหา
- * เนื้อหาในรายวิชา (หน่วย บทเรียน ข้อสอบ) อยู่ใน CourseContentController
+ * รายวิชาของครู: สร้าง ตั้งค่า มอบให้ชั้นเรียน และหน้ารายการข้อสอบของวิชา
+ * การเพิ่ม/จัดลำดับข้อสอบและสรุปคะแนนอยู่ใน CourseExamController
  */
 class CourseController extends Controller
 {
@@ -77,8 +73,6 @@ class CourseController extends Controller
                 'description' => $data['description'] ?? null,
                 'status' => $data['status'],
             ]);
-            // เริ่มต้นด้วยหน่วยแรกให้เพิ่มบทเรียนได้ทันที
-            $course->sections()->create(['title' => 'หน่วยที่ 1', 'order' => 1]);
             $this->enrollment->syncClassrooms($course, $data['classroom_ids'] ?? []);
 
             return $course;
@@ -132,41 +126,33 @@ class CourseController extends Controller
     }
 
     /**
-     * หน้าจัดการรายวิชา: หน่วย บทเรียน ข้อสอบ และรายชื่อนักเรียนพร้อมความคืบหน้า
+     * หน้ารายวิชา: ข้อสอบของวิชา (เรียงตามที่จัด) และรายชื่อนักเรียนพร้อมจำนวนข้อสอบที่ส่งแล้ว
      */
-    public function show(Course $course, CourseProgressService $progress)
+    public function show(Course $course)
     {
         self::ensureOwner($course);
         $course->load([
             'subject', 'term', 'classrooms:id,name,room',
-            'sections.items.itemable' => function ($morph) {
-                $morph->morphWith([
-                    Lesson::class => ['attachments'],
-                    Assignment::class => ['attachments'],
-                    ExamSession::class => ['form' => fn ($q) => $q->withCount('questions')],
-                ]);
-            },
+            'items.exam.form' => fn ($q) => $q->withCount('questions')->withSum('questions', 'point'),
         ]);
 
-        $items = $course->sections->flatMap->items->filter(fn (CourseItem $i) => $i->itemable);
-        $published = $items->where('is_published', true)->values();
-        $examIds = $items->where('itemable_type', CourseItem::EXAM)->pluck('itemable_id');
-        $finished = $examIds->isEmpty() ? collect() : DB::table('exam_participants')
-            ->whereIn('exam_session_id', $examIds)->where('status', 'finished')->where('attempt', 1)
-            ->selectRaw('exam_session_id, COUNT(*) as n')->groupBy('exam_session_id')->pluck('n', 'exam_session_id');
+        $items = $course->items->filter(fn (CourseItem $i) => $i->exam?->form)->values();
+        $examIds = $items->pluck('itemable_id');
+        $publishedIds = $items->where('is_published', true)->pluck('itemable_id');
 
-        $assignmentIds = $items->where('itemable_type', CourseItem::ASSIGNMENT)->pluck('itemable_id');
-        $submitted = $assignmentIds->isEmpty() ? collect() : DB::table('assignment_submissions')
-            ->whereIn('assignment_id', $assignmentIds)->whereNotNull('submitted_at')
-            ->selectRaw('assignment_id, COUNT(*) as n, SUM(CASE WHEN score IS NULL THEN 1 ELSE 0 END) as ungraded')
-            ->groupBy('assignment_id')->get()->keyBy('assignment_id');
+        // คนที่ส่งรอบแรกแล้ว และคนที่กำลังสอบอยู่ ของแต่ละข้อสอบ
+        $counts = $examIds->isEmpty() ? collect() : DB::table('exam_participants')
+            ->whereIn('exam_session_id', $examIds)
+            ->selectRaw("exam_session_id, SUM(CASE WHEN status = 'finished' AND attempt = 1 THEN 1 ELSE 0 END) as finished, SUM(CASE WHEN status IN ('started', 'paused') THEN 1 ELSE 0 END) as in_progress")
+            ->groupBy('exam_session_id')->get()->keyBy('exam_session_id');
 
-        $enrollments = $course->enrollments()->where('status', 'active')
-            ->with(['student:id,student_number,first_name,last_name,classroom_id', 'student.classroom'])
-            ->get()
-            ->filter(fn ($e) => $e->student)
-            ->sortBy(fn ($e) => $e->student->student_number, SORT_NATURAL);
-        $done = $progress->doneCountsForCourse($published, $enrollments->pluck('student_id'));
+        $students = $course->activeStudents();
+        $done = $publishedIds->isEmpty() || $students->isEmpty() ? collect() : DB::table('exam_participants')
+            ->whereIn('exam_session_id', $publishedIds)
+            ->whereIn('student_id', $students->pluck('id'))
+            ->where('status', 'finished')
+            ->selectRaw('student_id, COUNT(DISTINCT exam_session_id) as n')
+            ->groupBy('student_id')->pluck('n', 'student_id');
 
         $usedExamIds = CourseItem::where('itemable_type', CourseItem::EXAM)->pluck('itemable_id')->flip();
 
@@ -180,76 +166,35 @@ class CourseController extends Controller
                 'term' => $course->term->label,
                 'classrooms' => $course->classrooms->pluck('label'),
             ],
-            'sections' => $course->sections->map(fn ($section) => [
-                'id' => $section->id,
-                'title' => $section->title,
-                'description' => $section->description,
-                'items' => $section->items->filter(fn (CourseItem $i) => $i->itemable)->values()
-                    ->map(fn (CourseItem $item) => $this->itemForTeacher($item, $finished, $submitted)),
+            'items' => $items->map(fn (CourseItem $item) => [
+                'id' => $item->id,
+                'is_published' => $item->is_published,
+                'exam' => [
+                    'id' => $item->exam->id,
+                    'form_id' => $item->exam->form_id,
+                    'title' => $item->exam->form->title,
+                    'questions_count' => (int) $item->exam->form->questions_count,
+                    'max_score' => (float) ($item->exam->form->questions_sum_point ?? 0),
+                    'finished_count' => (int) ($counts[$item->exam->id]->finished ?? 0),
+                    'in_progress_count' => (int) ($counts[$item->exam->id]->in_progress ?? 0),
+                    'released' => $item->exam->resultsReleased(),
+                    'retake_open' => $item->exam->retakeOpen(),
+                ],
             ]),
-            'students' => $enrollments->values()->map(fn ($e) => [
-                'id' => $e->student->id,
-                'student_number' => $e->student->student_number,
-                'name' => $e->student->full_name,
-                'classroom' => $e->student->classroom?->label,
-                'done' => $done[$e->student_id] ?? 0,
+            'students' => $students->map(fn ($s) => [
+                'id' => $s->id,
+                'student_number' => $s->student_number,
+                'name' => $s->full_name,
+                'classroom' => $s->classroom?->label,
+                'done' => (int) ($done[$s->id] ?? 0),
             ]),
-            'totalItems' => $published->count(),
-            'announcements' => AnnouncementController::forClient($course),
-            'counts' => [
-                'attendance_sessions' => $course->attendanceSessions()->count(),
-                'threads' => $course->threads()->count(),
-            ],
+            'publishedCount' => $publishedIds->count(),
             // แบบทดสอบของครูที่ยังไม่ได้อยู่ในรายวิชาใด
-            'forms' => Form::where('owner_id', $course->owner_id)->latest()->get(['id', 'title'])
+            'forms' => Form::where('owner_id', $course->owner_id)->latest()->get(['id', 'title', 'owner_id'])
                 ->map(fn (Form $f) => ['id' => $f->id, 'title' => $f->title, 'exam_id' => $f->defaultExamSession()->id])
                 ->reject(fn ($f) => $usedExamIds->has($f['exam_id']))
                 ->values(),
         ]);
-    }
-
-    private function itemForTeacher(CourseItem $item, $finished, $submitted): array
-    {
-        $base = ['id' => $item->id, 'type' => $item->itemable_type, 'is_published' => $item->is_published];
-
-        if ($item->isLesson()) {
-            $lesson = $item->itemable;
-
-            return $base + [
-                'title' => $lesson->title,
-                'lesson' => [
-                    'id' => $lesson->id,
-                    'content' => $lesson->content,
-                    'video_url' => $lesson->video_url,
-                    'attachments' => $lesson->attachments->map->toClient(),
-                ],
-            ];
-        }
-
-        if ($item->itemable_type === CourseItem::ASSIGNMENT) {
-            $assignment = $item->itemable;
-            $counts = $submitted->get($assignment->id);
-
-            return $base + [
-                'title' => $assignment->title,
-                'assignment' => AssignmentController::forClient($assignment) + [
-                    'submitted_count' => (int) ($counts->n ?? 0),
-                    'ungraded_count' => (int) ($counts->ungraded ?? 0),
-                ],
-            ];
-        }
-
-        $exam = $item->itemable;
-
-        return $base + [
-            'title' => $exam->form?->title ?? $exam->title,
-            'exam' => [
-                'id' => $exam->id,
-                'form_id' => $exam->form_id,
-                'questions_count' => (int) ($exam->form?->questions_count ?? 0),
-                'finished_count' => (int) ($finished[$exam->id] ?? 0),
-            ],
-        ];
     }
 
     private function formOptions(): array

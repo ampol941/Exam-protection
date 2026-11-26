@@ -50,7 +50,7 @@ class ExamSession extends Model
     /**
      * คะแนนเต็มของข้อสอบ = ผลรวมคะแนนของทุกข้อในแบบทดสอบ
      */
-    public function gradebookMaxScore(): float
+    public function maxScore(): float
     {
         return (float) ($this->form?->questions()->sum('point') ?? 0);
     }

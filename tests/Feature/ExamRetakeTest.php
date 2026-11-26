@@ -207,19 +207,21 @@ test('exams without a pass mark have no retakes', function () {
         ->assertInertia(fn (AssertableInertia $p) => $p->where('retake', null));
 });
 
-test('the gradebook uses the counted score', function () {
+test('the course score summary uses the counted score', function () {
     $term = \App\Models\AcademicTerm::create(['year' => 2569, 'semester' => 2]);
     $course = \App\Models\Course::create(['subject_id' => \App\Models\Subject::create(['code' => 'R-1', 'name' => 'x'])->id, 'academic_term_id' => $term->id, 'owner_id' => $this->teacher->id, 'title' => 'x', 'status' => 'published']);
     app(\App\Services\CourseEnrollmentService::class)->syncClassrooms($course, [$this->room->id]);
-    $course->items()->create(['course_section_id' => $course->sections()->create(['title' => 'u'])->id, 'itemable_type' => 'exam', 'itemable_id' => $this->exam->id]);
+    $course->items()->create(['itemable_type' => 'exam', 'itemable_id' => $this->exam->id]);
 
     sitAndScore($this, $this->student, 5);
     $this->exam->update(['retake_opened_at' => now()]);
     retakeAs($this, $this->student);
     auth('student')->user()->update(['status' => 'finished', 'score' => 10]);
 
-    $this->actingAs($this->teacher, 'web')->get("/courses/{$course->id}/grades")
-        ->assertInertia(fn (AssertableInertia $p) => $p->where("students.0.scores.{$course->gradeItems()->first()->id}", 6));
+    $this->actingAs($this->teacher, 'web')->get("/courses/{$course->id}/scores")
+        ->assertInertia(fn (AssertableInertia $p) => $p
+            ->where("students.0.scores.{$this->exam->id}.score", 6)
+            ->where("students.0.scores.{$this->exam->id}.attempts", 2));
 });
 
 test('the pass mark cannot exceed the total score, and retakes are limited to 1-5', function () {

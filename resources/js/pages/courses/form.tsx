@@ -46,7 +46,7 @@ export default function CourseForm({ terms, classrooms, subjects, course }: Prop
             <Head title={editing ? 'ตั้งค่ารายวิชา' : 'สร้างรายวิชา'} />
             <PageHeader
                 title={editing ? 'ตั้งค่ารายวิชา' : 'สร้างรายวิชาใหม่'}
-                subtitle={editing ? 'แก้ไขข้อมูลรายวิชา ชั้นเรียน และสถานะ' : 'กรอกข้อมูลรายวิชา เพิ่มบทเรียนและข้อสอบได้ในขั้นถัดไป'}
+                subtitle={editing ? 'แก้ไขข้อมูลรายวิชา ชั้นเรียน และสถานะ' : 'กรอกข้อมูลรายวิชา เพิ่มข้อสอบได้ในขั้นถัดไป'}
             />
 
             <Paper component="form" onSubmit={submit} variant="outlined" sx={{ p: { xs: 2, md: 3 }, borderRadius: 3 }}>

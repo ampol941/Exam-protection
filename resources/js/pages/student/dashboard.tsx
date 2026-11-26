@@ -12,7 +12,6 @@ import {
     DialogActions,
     DialogContent,
     DialogTitle,
-    LinearProgress,
     Stack,
     TextField,
     Typography,
@@ -21,24 +20,12 @@ import { Link, router, useForm, usePage } from '@inertiajs/react';
 import SchoolIcon from '@mui/icons-material/School';
 import LogoutIcon from '@mui/icons-material/Logout';
 import KeyIcon from '@mui/icons-material/Key';
-import TimerOutlinedIcon from '@mui/icons-material/TimerOutlined';
 import QuizOutlinedIcon from '@mui/icons-material/QuizOutlined';
+import ExamCard, { type StudentExam } from '@/components/student/ExamCard';
 import InAppBrowserGuard from '@/components/exams/InAppBrowserGuard';
 import NotificationBell from '@/components/NotificationBell';
 import { useInAppBrowser } from '@/lib/inAppBrowser';
 import FeedbackPrompt from '@/components/FeedbackPrompt';
-
-type Exam = {
-    id: string;
-    title: string;
-    description?: string | null;
-    questions_count: number;
-    time_limit_minutes: number;
-    // retake = ส่งแล้วแต่ไม่ผ่าน และอาจารย์เปิดสอบแก้อยู่
-    status: 'not_started' | 'started' | 'paused' | 'finished' | 'banned' | 'retake';
-    closed: boolean;
-    score: number | null;
-};
 
 type Course = {
     id: number;
@@ -47,81 +34,16 @@ type Course = {
     term: string;
     teacher: string;
     archived: boolean;
-    progress: { done: number; total: number; percent: number };
+    exams_count: number;
+    pending_count: number;
 };
 
 type Props = {
     courses: Course[];
     student: { student_number: string; first_name: string; last_name: string; classroom: string | null };
-    pending: Exam[];
-    done: Exam[];
+    pending: StudentExam[];
+    done: StudentExam[];
 };
-
-const STATUS: Record<Exam['status'], { label: string; color: 'default' | 'info' | 'warning' | 'success' | 'error' }> = {
-    not_started: { label: 'ยังไม่ได้สอบ', color: 'default' },
-    started: { label: 'กำลังสอบ', color: 'info' },
-    paused: { label: 'ถูกพัก รออาจารย์', color: 'warning' },
-    finished: { label: 'สอบแล้ว', color: 'success' },
-    banned: { label: 'ถูกระงับ', color: 'error' },
-    retake: { label: 'ไม่ผ่าน — สอบแก้ได้', color: 'warning' },
-};
-
-function ExamCard({ exam }: { exam: Exam }) {
-    const status = STATUS[exam.status];
-    const action =
-        exam.status === 'finished'
-            ? 'ดูผลสอบ'
-            : exam.status === 'retake'
-              ? 'สอบแก้'
-              : exam.status === 'not_started'
-                ? 'เข้าสอบ'
-                : exam.status === 'banned'
-                  ? null
-                  : 'ทำต่อ';
-
-    return (
-        <Card variant="outlined" sx={{ borderRadius: 3 }}>
-            <CardContent>
-                <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
-                    <Typography fontWeight={700}>{exam.title}</Typography>
-                    <Chip size="small" label={exam.closed ? 'ปิดแล้ว' : status.label} color={exam.closed ? 'default' : status.color} />
-                </Stack>
-                {exam.description && (
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                        {exam.description}
-                    </Typography>
-                )}
-                <Stack direction="row" spacing={2} sx={{ mt: 1.5, color: 'text.secondary' }} flexWrap="wrap" useFlexGap>
-                    <Stack direction="row" spacing={0.5} alignItems="center">
-                        <QuizOutlinedIcon fontSize="small" />
-                        <Typography variant="body2">{exam.questions_count} ข้อ</Typography>
-                    </Stack>
-                    <Stack direction="row" spacing={0.5} alignItems="center">
-                        <TimerOutlinedIcon fontSize="small" />
-                        <Typography variant="body2">{exam.time_limit_minutes} นาที</Typography>
-                    </Stack>
-                    {exam.score !== null && (
-                        <Typography variant="body2" fontWeight={700} color="success.main">
-                            ได้ {exam.score} คะแนน
-                        </Typography>
-                    )}
-                </Stack>
-                {action && !exam.closed && (
-                    <Button
-                        component={Link}
-                        href={`/exams/${exam.id}/join`}
-                        variant={exam.status === 'finished' ? 'outlined' : 'contained'}
-                        color={exam.status === 'retake' ? 'warning' : 'primary'}
-                        fullWidth
-                        sx={{ mt: 2, borderRadius: 2, fontWeight: 600 }}
-                    >
-                        {action}
-                    </Button>
-                )}
-            </CardContent>
-        </Card>
-    );
-}
 
 function CourseCard({ course }: { course: Course }) {
     return (
@@ -132,19 +54,21 @@ function CourseCard({ course }: { course: Course }) {
                         <Typography variant="body2" color="primary" fontWeight={600}>
                             {course.subject_code} • ภาค {course.term}
                         </Typography>
-                        {course.archived && <Chip size="small" label="จบภาคแล้ว" />}
+                        {course.archived ? (
+                            <Chip size="small" label="จบภาคแล้ว" />
+                        ) : course.pending_count > 0 ? (
+                            <Chip size="small" color="warning" label={`รอสอบ ${course.pending_count}`} />
+                        ) : null}
                     </Stack>
                     <Typography fontWeight={700} sx={{ mt: 0.5 }}>
                         {course.title}
                     </Typography>
-                    <Typography variant="body2" color="text.secondary">
-                        ผู้สอน {course.teacher}
-                    </Typography>
-                    <Stack direction="row" alignItems="center" spacing={1} sx={{ mt: 1.5 }}>
-                        <LinearProgress variant="determinate" value={course.progress.percent} sx={{ flex: 1, height: 8, borderRadius: 4 }} />
-                        <Typography variant="caption" color="text.secondary">
-                            {course.progress.done}/{course.progress.total}
-                        </Typography>
+                    <Stack direction="row" spacing={2} sx={{ mt: 0.5, color: 'text.secondary' }} flexWrap="wrap" useFlexGap>
+                        <Typography variant="body2">ผู้สอน {course.teacher}</Typography>
+                        <Stack direction="row" spacing={0.5} alignItems="center">
+                            <QuizOutlinedIcon fontSize="small" />
+                            <Typography variant="body2">ข้อสอบ {course.exams_count} ชุด</Typography>
+                        </Stack>
                     </Stack>
                 </CardContent>
             </CardActionArea>
@@ -245,8 +169,11 @@ export default function StudentDashboard({ courses, student, pending, done }: Pr
 
                 {courses.length > 0 && (
                     <>
-                        <Typography variant="h6" fontWeight={700} sx={{ mb: 1.5 }}>
+                        <Typography variant="h6" fontWeight={700}>
                             รายวิชาของฉัน ({courses.length})
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                            เลือกวิชาเพื่อดูข้อสอบทั้งหมดของวิชานั้น
                         </Typography>
                         <Stack spacing={1.5} sx={{ mb: 4 }}>
                             {courses.map((course) => (

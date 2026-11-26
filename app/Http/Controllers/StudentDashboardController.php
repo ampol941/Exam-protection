@@ -2,13 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\ExamParticipant;
-use App\Models\ExamSession;
 use App\Models\Student;
-use App\Services\CourseProgressService;
-use App\Services\ExamAttemptService;
-use App\Services\ExamTimeService;
 use App\Services\StudentAccess;
+use App\Services\StudentExamCards;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -17,11 +13,11 @@ use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 /**
- * หน้าหลักของนักเรียน: ข้อมูลของตัวเองและข้อสอบที่ครูมอบให้ชั้น
+ * หน้าหลักของนักเรียน: ข้อมูลของตัวเอง รายวิชา และข้อสอบทั้งหมดที่เข้าสอบได้ (ของชั้นเรียนและของรายวิชา)
  */
 class StudentDashboardController extends Controller
 {
-    public function index(ExamTimeService $timer, StudentAccess $access, CourseProgressService $progress)
+    public function index(StudentAccess $access, StudentExamCards $cards)
     {
         /** @var Student $student */
         $student = Auth::guard('student_account')->user()->load('classroom');
@@ -30,44 +26,16 @@ class StudentDashboardController extends Controller
             ->with(['form' => fn ($q) => $q->withCount('questions')])
             ->latest()
             ->get();
-
-        // รอบล่าสุดของแต่ละข้อสอบ (keyBy เก็บแถวหลังสุด) และคะแนนที่ใช้รวมรอบสอบแก้
-        $participants = ExamParticipant::query()
-            ->where('student_id', $student->id)
-            ->whereIn('exam_session_id', $exams->pluck('id'))
-            ->orderBy('attempt')
-            ->get()
-            ->keyBy('exam_session_id');
-        $attempts = app(ExamAttemptService::class);
-        $summaries = $attempts->summaries($exams->pluck('id'), [$student->id]);
-        $retakeable = $attempts->retakeAvailable($student->id, $exams->pluck('id'));
-
-        $items = $exams->map(function (ExamSession $exam) use ($participants, $timer, $summaries, $retakeable, $student) {
-            $participant = $participants->get($exam->id);
-            $status = isset($retakeable[$exam->id]) ? 'retake' : ($participant?->status ?? 'not_started');
-            $summary = $summaries[$exam->id][$student->id] ?? null;
-
-            return [
-                'id' => $exam->id,
-                'title' => $exam->form->title,
-                'description' => $exam->form->description,
-                'questions_count' => (int) $exam->form->questions_count,
-                'time_limit_minutes' => $timer->limitMinutes($exam),
-                'status' => $status,
-                // เผยแพร่ผลแล้ว: คนที่ยังไม่เริ่มสอบเข้าไม่ได้ เพราะเห็นเฉลยของเพื่อนได้แล้ว
-                'closed' => $exam->resultsReleased() && in_array($status, ['not_started'], true),
-                'score' => $summary && $summary['score'] !== null && ($exam->form->show_score_immediately || $exam->resultsReleased())
-                    ? $summary['score']
-                    : null,
-                'pass_score' => $exam->form->pass_score,
-            ];
-        });
+        $items = $cards->build($student, $exams);
 
         $courses = $access->courses($student)
             ->with(['subject:id,code,name', 'term', 'owner:id,name'])
+            ->withCount(['items' => fn ($q) => $q->where('is_published', true)])
             ->get()
             ->sortBy([['status', 'desc'], ['title', 'asc']]);
-        $percent = $progress->forStudent($student->id, $courses->pluck('id'));
+        $pendingByCourse = $items
+            ->filter(fn ($e) => $e['subject'] && in_array($e['status'], StudentExamCards::PENDING, true) && ! $e['closed'])
+            ->countBy(fn ($e) => $e['subject']['course_id']);
 
         return Inertia::render('student/dashboard', [
             'courses' => $courses->map(fn ($c) => [
@@ -77,7 +45,8 @@ class StudentDashboardController extends Controller
                 'term' => $c->term->label,
                 'teacher' => $c->owner->name,
                 'archived' => $c->status === 'archived',
-                'progress' => $percent[$c->id],
+                'exams_count' => (int) $c->items_count,
+                'pending_count' => (int) ($pendingByCourse[$c->id] ?? 0),
             ])->values(),
             'student' => [
                 'student_number' => $student->student_number,
@@ -85,8 +54,8 @@ class StudentDashboardController extends Controller
                 'last_name' => $student->last_name,
                 'classroom' => $student->classroom?->label,
             ],
-            'pending' => $items->filter(fn ($e) => in_array($e['status'], ['not_started', 'started', 'paused', 'retake'], true))->values(),
-            'done' => $items->filter(fn ($e) => in_array($e['status'], ['finished', 'banned'], true))->values(),
+            'pending' => $items->filter(fn ($e) => in_array($e['status'], StudentExamCards::PENDING, true))->values(),
+            'done' => $items->filter(fn ($e) => in_array($e['status'], StudentExamCards::DONE, true))->values(),
         ]);
     }
 

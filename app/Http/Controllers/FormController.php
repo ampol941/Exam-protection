@@ -118,10 +118,16 @@ class FormController extends Controller
         ]);
     }
 
-    public function create()
+    public function create(Request $request)
     {
+        // สร้างจากหน้ารายวิชา (?course=) แบบทดสอบจะเข้ารายวิชานั้นให้หลังบันทึก
+        $course = $request->filled('course')
+            ? \App\Models\Course::with('subject')->where('owner_id', $request->user()->id)->find($request->integer('course'))
+            : null;
+
         return Inertia::render('forms/create', [
             'classrooms' => Classroom::options(),
+            'course' => $course ? ['id' => $course->id, 'title' => $course->title, 'subject_code' => $course->subject->code] : null,
         ]);
     }
 
@@ -140,6 +146,7 @@ class FormController extends Controller
             'max_retakes' => 'nullable|integer|min:1|max:5',
             'classroom_ids' => 'sometimes|array',
             'classroom_ids.*' => 'integer|exists:classrooms,id',
+            'course_id' => 'nullable|integer',
             'questions' => 'required|array|min:1|max:200',
             'questions.*.id' => 'nullable|string|exists:questions,id',
             'questions.*.type' => 'nullable|string|in:choice,answer',
@@ -215,6 +222,12 @@ class FormController extends Controller
 
         $validated = $validator->validate();
 
+        $course = null;
+        if (! empty($validated['course_id'])) {
+            $course = \App\Models\Course::where('owner_id', $request->user()->id)->find($validated['course_id']);
+            abort_unless($course, 403, 'เพิ่มข้อสอบได้เฉพาะรายวิชาที่คุณสอน');
+        }
+
         $form = Form::create([
             'title' => $validated['title'],
             'description' => $validated['description'] ?? null,
@@ -258,6 +271,12 @@ class FormController extends Controller
 
         // เตรียมลิงก์สอบให้พร้อมใช้งานทันทีเมื่อสร้างชุดข้อสอบเสร็จ
         $this->ensureDefaultExamSession($form);
+
+        if ($course) {
+            CourseExamController::attachForm($course, $form);
+
+            return redirect()->route('courses.show', $course)->with('success', 'สร้างแบบทดสอบและเพิ่มเข้ารายวิชาแล้ว');
+        }
 
         return redirect()->route('forms.index')->with('success', 'สร้างแบบทดสอบและเตรียมลิงก์สอบสำเร็จ');
     }

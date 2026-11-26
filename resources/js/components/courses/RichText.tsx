@@ -4,7 +4,7 @@ import { Link as MuiLink, Typography } from '@mui/material';
 const URL_PATTERN = /(https?:\/\/[^\s<>"']+)/g;
 
 /**
- * แสดงเนื้อหาบทเรียนเป็นข้อความธรรมดา (React escape ให้ จึงไม่มี HTML ของผู้ใช้หลุดเข้าหน้า)
+ * แสดงคำอธิบายรายวิชาเป็นข้อความธรรมดา (React escape ให้ จึงไม่มี HTML ของผู้ใช้หลุดเข้าหน้า)
  * ลิงก์ http(s) กดได้ เปิดแท็บใหม่
  */
 export default function RichText({ text }: { text: string }) {
