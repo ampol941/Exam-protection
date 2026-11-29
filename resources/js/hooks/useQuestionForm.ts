@@ -13,6 +13,7 @@ export function useQuestionForm() {
         pass_score: '' as number | '',
         max_retakes: 1 as number | '',
         classroom_ids: [] as number[],
+        course_id: null as number | null,
         questions: [] as any[],
     });
 

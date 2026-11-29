@@ -80,3 +80,38 @@ test('exams inside a course move to the new teacher so they can monitor and grad
 test('teachers cannot open the course assignment page', function () {
     $this->actingAs($this->thai, 'web')->get('/admin/courses')->assertForbidden();
 });
+
+test('an admin deletes courses one at a time or in bulk, keeping their exams and results', function () {
+    $form = Form::create(['title' => 'สอบเว็บ', 'owner_id' => $this->thai->id]);
+    $exam = $form->defaultExamSession();
+    $this->webCourse->items()->create(['itemable_type' => 'exam', 'itemable_id' => $exam->id]);
+
+    asAdmin($this);
+    Livewire::test(ManageCourses::class)
+        ->callTableAction('delete', $this->webCourse)
+        ->assertHasNoTableActionErrors();
+
+    expect(Course::find($this->webCourse->id))->toBeNull()
+        ->and(\App\Models\CourseItem::count())->toBe(0)
+        ->and($form->fresh())->not->toBeNull()
+        ->and($exam->fresh())->not->toBeNull();
+
+    Livewire::test(ManageCourses::class)
+        ->callTableBulkAction('delete', [$this->thaiCourse, $this->oopCourse])
+        ->assertHasNoTableBulkActionErrors();
+
+    expect(Course::count())->toBe(0);
+});
+
+test('the admin course table searches by subject code or title and sorts by subject code', function () {
+    asAdmin($this);
+    Livewire::test(ManageCourses::class)
+        ->searchTable('21910-2016')
+        ->assertCanSeeTableRecords([$this->webCourse])
+        ->assertCanNotSeeTableRecords([$this->thaiCourse, $this->oopCourse])
+        ->searchTable('ภาษาไทย')
+        ->assertCanSeeTableRecords([$this->thaiCourse])
+        ->searchTable('')
+        ->sortTable('title')
+        ->assertCanSeeTableRecords([$this->thaiCourse, $this->oopCourse, $this->webCourse], inOrder: true);
+});

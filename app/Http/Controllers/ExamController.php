@@ -991,6 +991,8 @@ private function ensureExamOpen(ExamSession $exam)
         return Inertia::render('exams/monitor', [
             'exam' => $exam,
             'participants' => $participants,
+            // ใครเข้าสอบได้ เตือนครูเมื่อไม่มีนักเรียนคนไหนเข้าได้ (รายชื่อจะไม่ขึ้นในหน้านี้เลย)
+            'audience' => $exam->audience(),
             'resultSettings' => [
                 'released_at' => $exam->results_released_at?->toIso8601String(),
                 'show_score_immediately' => (bool) $exam->form->show_score_immediately,

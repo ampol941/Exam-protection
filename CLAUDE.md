@@ -36,6 +36,7 @@ docker compose up -d --build
   - `docker/entrypoint.sh` refuses to start without `APP_KEY`, waits for the database, runs migrations only in `app` (`RUN_MIGRATIONS=true`), and caches config, routes, and events. It does not cache views: `view:cache` fails on Laravel's own exception views.
   - Artisan runs as `www-data`, so files under `storage/` stay writable by Apache.
   - MySQL uses `mysql_native_password`, because the image's `mysqldump` comes from MariaDB.
+  - The Dockerfile strips `\r` from `entrypoint.sh`, `php.ini`, and `apache.conf`. A Windows checkout or Notepad edit with CRLF would otherwise stop the container with `exec ... no such file or directory`. `.gitattributes` also forces `eol=lf`.
 
 ## 3. Core Architecture & Custom Features
 
@@ -207,7 +208,7 @@ docker compose up -d --build
   - `AcademicTerm` (one `is_current`) and `Subject` (unique `code`, shared by all teachers) are managed in `/admin`.
   - `Course` belongs to a subject, a term, and an owner, with `status` `draft` / `published` (shown as "เปิดสอบ") / `archived`.
   - The owner is the teacher who teaches the course. Teachers see and manage only courses they own.
-  - Admins reassign teachers in `/admin/courses` (`CourseResource`), one at a time or with a bulk action. Changing `owner_id` also moves the course's exam forms (`forms.owner_id`, `exam_sessions.teacher_id`) through `Course::booted`, so the new teacher can monitor and grade them.
+  - Admins reassign teachers in `/admin/courses` (`CourseResource`), one at a time or with a bulk action. They can also delete courses there (row or bulk). Deleting removes only the course, its items, and enrollments; forms and results stay with the teacher. Changing `owner_id` also moves the course's exam forms (`forms.owner_id`, `exam_sessions.teacher_id`) through `Course::booted`, so the new teacher can monitor and grade them.
 - **Course items**:
   - `CourseItem` is one exam in a course: `itemable_type = 'exam'` → `ExamSession`, with `order` and `is_published`. There are no sections.
   - An exam can be in only one course (unique `itemable_type, itemable_id`).
@@ -221,7 +222,10 @@ docker compose up -d --build
   - A student can sit an exam if the form is assigned to their classroom **or** it is a published item in one of their courses. `showJoin` and the dashboard both use this.
 - **Teacher pages** (`CourseController`, `CourseExamController`, `resources/js/pages/courses/*`):
   - `/courses/{course}` lists the course's exams. Teachers reorder them, hide or show them, open the monitor or editor, and remove them from the course.
-  - "สร้างข้อสอบใหม่ในรายวิชานี้" opens `/forms/create?course={id}`. `FormController::store` takes `course_id` (owner only, else 403) and attaches the new form with `CourseExamController::attachForm`. The classroom picker is hidden in that case.
+  - The form create and edit pages have a "รายวิชา" picker (`CourseSelect.tsx`, options from `FormController::courseOptions`, the teacher's own courses only).
+    - `store`/`update` take `course_id`: owner only, else 403. `null` removes the exam from its course, and picking another course moves it (`FormController::syncCourse`).
+    - "สร้างข้อสอบใหม่ในรายวิชานี้" opens `/forms/create?course={id}` with that course preselected and redirects back to the course after saving.
+  - Exams that are reachable by nobody (no classrooms, and no published item in a published course with classrooms) are flagged by `ExamSession::audience()`. The flag shows on the form cards, as an alert on the monitor, and as a lock on the share-link dialog, which shows no link or QR until it is fixed.
   - `/courses/{course}/scores` is "สรุปคะแนนสอบ": students × exams using `ExamAttemptService::summaries()` (counted scores), with an Excel export (`toBrowser()`, so tests must not hit it in-process). There is no grade calculation.
 - **Student pages**:
   - The dashboard (`StudentDashboardController`) lists "รายวิชาของฉัน" with exam and pending counts, then every pending and finished exam, each with its subject code.

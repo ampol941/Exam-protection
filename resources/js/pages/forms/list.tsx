@@ -62,6 +62,8 @@ export default function FormListPage({ forms }: any) {
         title: string;
         link: string;
         monitorUrl: string;
+        audience?: any;
+        formId?: string;
     }>({
         open: false,
         title: "",
@@ -88,6 +90,8 @@ export default function FormListPage({ forms }: any) {
                 title: formItem.title,
                 link: `${window.location.origin}/exams/${formItem.exam_id}/join`,
                 monitorUrl: `/exams/${formItem.exam_id}/monitor`,
+                audience: formItem.audience,
+                formId: formItem.id,
             });
             return;
         }
@@ -413,6 +417,8 @@ export default function FormListPage({ forms }: any) {
                 link={shareTarget.link}
                 title={shareTarget.title}
                 monitorUrl={shareTarget.monitorUrl}
+                audience={shareTarget.audience}
+                formId={shareTarget.formId}
             />
 
             {/* Delete Confirmation Dialog */}

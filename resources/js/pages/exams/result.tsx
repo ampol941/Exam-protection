@@ -1,3 +1,4 @@
+import { enterFullscreen } from '@/lib/fullscreen';
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import {
     Alert,
@@ -108,9 +109,22 @@ function RetakePanel({ examId, retake }: { examId: string; retake: RetakeInfo })
                         color="warning"
                         startIcon={loading ? <CircularProgress size={16} color="inherit" /> : <ReplayIcon />}
                         disabled={loading}
-                        onClick={() =>
-                            router.post(`/exams/${examId}/retake`, {}, { onStart: () => setLoading(true), onFinish: () => setLoading(false) })
-                        }
+                        onClick={() => {
+                            // เข้าเต็มจอตอนกด (ต้องมาจากการกดของผู้ใช้) หน้าเริ่มสอบแก้จะเต็มจอเหมือนตอนสอบ
+                            enterFullscreen();
+                            router.post(
+                                `/exams/${examId}/retake`,
+                                {},
+                                {
+                                    onStart: () => setLoading(true),
+                                    onFinish: () => setLoading(false),
+                                    // สอบแก้ไม่ได้: อยู่หน้าผลสอบต่อ ไม่ต้องเต็มจอ
+                                    onError: () => {
+                                        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+                                    },
+                                },
+                            );
+                        }}
                         sx={{ borderRadius: 2, fontWeight: 700 }}
                     >
                         สอบแก้ (เหลือ {retake.retakes_left} ครั้ง)

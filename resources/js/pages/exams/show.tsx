@@ -1,3 +1,4 @@
+import { enterFullscreen } from '@/lib/fullscreen';
 import {
     Alert,
     Snackbar,
@@ -649,7 +650,7 @@ function ExamPage({ exam, questions, questions_count, time_limit_minutes, deadli
         if (isStarting || inAppBrowser) return;
         setIsStarting(true);
 
-        document.documentElement.requestFullscreen?.();
+        enterFullscreen();
 
         router.post(startExam(exam.id).url, {}, {
             preserveState: true,

@@ -31,6 +31,7 @@ import { update } from "@/actions/App/Http/Controllers/FormController";
 import ShuffleSettings from '@/components/forms/ShuffleSettings';
 import TimeLimitSetting from '@/components/forms/TimeLimitSetting';
 import ClassroomSelect from '@/components/forms/ClassroomSelect';
+import CourseSelect from '@/components/forms/CourseSelect';
 import ResultVisibilitySettings from '@/components/forms/ResultVisibilitySettings';
 import RetakeSettings from '@/components/forms/RetakeSettings';
 const sanitizeString = (str: any) => {
@@ -363,7 +364,7 @@ function GoogleFormImportDialog({ open, onClose, onImport }: any) {
     );
 }
 
-export default function TabEdit({ formData, classrooms }: any) {
+export default function TabEdit({ formData, classrooms, courses }: any) {
     const form = useForm({
         id: formData.id,
         title: formData.title,
@@ -377,6 +378,7 @@ export default function TabEdit({ formData, classrooms }: any) {
         pass_score: (formData.pass_score ?? '') as number | '',
         max_retakes: (formData.max_retakes ?? 1) as number | '',
         classroom_ids: (formData.classrooms ?? []).map((c: any) => c.id) as number[],
+        course_id: (formData.course_id ?? null) as number | null,
         questions: formData.questions,
     });
 
@@ -563,11 +565,19 @@ const handleGoogleFormImport = useCallback(
                     helperText={form.errors.description}
                 />
 
+                <CourseSelect
+                    courses={courses ?? []}
+                    value={form.data.course_id}
+                    error={(form.errors as any).course_id}
+                    onChange={(id) => form.setData('course_id', id)}
+                />
+
                 <ClassroomSelect
                     classrooms={classrooms ?? []}
                     value={form.data.classroom_ids}
                     error={(form.errors as any).classroom_ids}
                     onChange={(ids) => form.setData('classroom_ids', ids)}
+                    helperText={form.data.course_id ? 'ไม่ต้องเลือกก็ได้ ถ้าเลือกรายวิชาแล้ว นักเรียนในรายวิชาเข้าสอบได้อยู่แล้ว' : undefined}
                 />
 
                 <TimeLimitSetting

@@ -6,9 +6,13 @@ use App\Filament\Resources\Courses\Pages\ManageCourses;
 use App\Models\AcademicTerm;
 use App\Models\Classroom;
 use App\Models\Course;
+use App\Models\Subject;
 use App\Models\User;
 use BackedEnum;
 use Filament\Actions\BulkAction;
+use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
@@ -30,6 +34,8 @@ use Illuminate\Database\Eloquent\Model;
 class CourseResource extends Resource
 {
     private const STATUSES = ['draft' => 'ฉบับร่าง', 'published' => 'เปิดสอบ', 'archived' => 'จบภาคแล้ว'];
+
+    private const DELETE_NOTE = 'การลงทะเบียนของนักเรียนและรายการข้อสอบในรายวิชาจะถูกลบ ส่วนแบบทดสอบและผลสอบยังอยู่กับครูผู้สอน ย้อนกลับไม่ได้ ถ้าแค่จบภาคเรียน ให้เปลี่ยนสถานะเป็น "จบภาคแล้ว" แทน';
 
     protected static ?string $model = Course::class;
 
@@ -60,17 +66,30 @@ class CourseResource extends Resource
         return $table
             ->modifyQueryUsing(fn (Builder $query) => $query->with(['subject', 'term', 'owner', 'classrooms'])
                 ->withCount(['enrollments' => fn ($q) => $q->where('status', 'active')]))
+            // คอลัมน์น้อยและสั้น ให้ตารางพอดีจอโน้ตบุ๊กโดยไม่ต้องเลื่อนซ้ายขวา
             ->columns([
-                TextColumn::make('subject.code')->label('รหัสวิชา')->searchable()->sortable(),
-                TextColumn::make('title')->label('รายวิชา')->searchable()->wrap(),
-                TextColumn::make('term.year')->label('ภาคเรียน')->formatStateUsing(fn (Course $record) => $record->term?->label),
-                TextColumn::make('classrooms.name')->label('ชั้นเรียน')
-                    ->formatStateUsing(fn (Course $record) => $record->classrooms->pluck('label')->join(', ') ?: '-'),
+                TextColumn::make('title')->label('รายวิชา')
+                    ->weight('bold')
+                    ->description(fn (Course $record) => trim("{$record->subject?->code} • ภาค {$record->term?->label}"))
+                    ->wrap()
+                    ->searchable(query: fn (Builder $query, string $search) => $query->where(fn (Builder $q) => $q
+                        ->where('title', 'like', "%{$search}%")
+                        ->orWhereHas('subject', fn (Builder $s) => $s->where('code', 'like', "%{$search}%")->orWhere('name', 'like', "%{$search}%"))))
+                    ->sortable(query: fn (Builder $query, string $direction) => $query->orderBy(
+                        Subject::select('code')->whereColumn('subjects.id', 'courses.subject_id'), $direction)),
+                TextColumn::make('classroom_labels')->label('ชั้นเรียน')
+                    ->state(fn (Course $record) => $record->classrooms->pluck('label')->all())
+                    ->badge()
+                    ->color('gray')
+                    ->placeholder('-')
+                    ->limitList(2)
+                    ->expandableLimitedList(),
                 TextColumn::make('owner.name')->label('ครูผู้สอน')
                     ->description(fn (Course $record) => $record->owner?->email)
+                    ->wrap()
                     ->searchable(['name', 'email'])
                     ->sortable(),
-                TextColumn::make('enrollments_count')->label('นักเรียน')->suffix(' คน'),
+                TextColumn::make('enrollments_count')->label('นักเรียน')->suffix(' คน')->alignCenter(),
                 TextColumn::make('status')->label('สถานะ')->badge()
                     ->formatStateUsing(fn (string $state) => self::STATUSES[$state] ?? $state)
                     ->color(fn (string $state) => match ($state) { 'published' => 'success', 'draft' => 'warning', default => 'gray' }),
@@ -88,7 +107,17 @@ class CourseResource extends Resource
                         ? $query->whereHas('classrooms', fn ($q) => $q->whereKey($data['value']))
                         : $query),
             ])
-            ->recordActions([EditAction::make()->label('เปลี่ยนครู/สถานะ')])
+            // ปุ่มไอคอนพร้อมคำอธิบายเมื่อชี้ ประหยัดความกว้างกว่าปุ่มข้อความ
+            ->recordActions([
+                EditAction::make()->label('เปลี่ยนครู/สถานะ')->iconButton()->tooltip('เปลี่ยนครูผู้สอนหรือสถานะ'),
+                DeleteAction::make()
+                    ->label('ลบ')
+                    ->iconButton()
+                    ->tooltip('ลบรายวิชา')
+                    ->modalHeading(fn (Course $record) => "ลบรายวิชา {$record->subject?->code} {$record->title}")
+                    ->modalDescription(self::DELETE_NOTE)
+                    ->successNotificationTitle('ลบรายวิชาแล้ว ข้อสอบและผลสอบยังอยู่ในหน้าแบบทดสอบของครู'),
+            ])
             ->toolbarActions([
                 BulkAction::make('assignTeacher')
                     ->label('เปลี่ยนครูผู้สอนของรายวิชาที่เลือก')
@@ -102,6 +131,12 @@ class CourseResource extends Resource
                             ->send();
                     })
                     ->deselectRecordsAfterCompletion(),
+                BulkActionGroup::make([
+                    DeleteBulkAction::make()
+                        ->label('ลบรายวิชาที่เลือก')
+                        ->modalHeading('ลบรายวิชาที่เลือก')
+                        ->modalDescription(self::DELETE_NOTE),
+                ]),
             ]);
     }
 
@@ -133,14 +168,15 @@ class CourseResource extends Resource
         return false;
     }
 
+    // ลบได้: แบบทดสอบและผลสอบไม่ได้ผูกกับรายวิชา จึงไม่หายไปด้วย (ลบแค่ course_items, enrollments, classroom_course)
     public static function canDelete(Model $record): bool
     {
-        return false;
+        return true;
     }
 
     public static function canDeleteAny(): bool
     {
-        return false;
+        return true;
     }
 
     public static function getPages(): array

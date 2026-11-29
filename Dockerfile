@@ -47,7 +47,9 @@ ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
 
 COPY docker/php.ini /usr/local/etc/php/conf.d/zz-formguard.ini
 COPY docker/apache.conf /etc/apache2/sites-available/000-default.conf
-RUN a2enmod rewrite headers \
+# โค้ดที่คัดลอกมาจาก Windows (zip หรือแก้ด้วย Notepad) อาจขึ้นบรรทัดแบบ CRLF ลบ \r ทิ้ง ไม่อย่างนั้น Apache อ่านค่าผิด
+RUN sed -i 's/\r$//' /usr/local/etc/php/conf.d/zz-formguard.ini /etc/apache2/sites-available/000-default.conf \
+    && a2enmod rewrite headers \
     && echo "ServerTokens Prod" >> /etc/apache2/conf-available/security.conf \
     && echo "ServerSignature Off" >> /etc/apache2/conf-available/security.conf
 
@@ -60,7 +62,9 @@ RUN mkdir -p public/uploads/questions storage/app/private storage/framework/cach
     && chown -R www-data:www-data storage bootstrap/cache public/uploads
 
 COPY docker/entrypoint.sh /usr/local/bin/formguard-entrypoint
-RUN chmod +x /usr/local/bin/formguard-entrypoint
+# สคริปต์ที่มี CRLF รันไม่ได้ (ขึ้น "no such file or directory" แล้วคอนเทนเนอร์หยุดทันที)
+RUN sed -i 's/\r$//' /usr/local/bin/formguard-entrypoint \
+    && chmod +x /usr/local/bin/formguard-entrypoint
 
 EXPOSE 80
 ENTRYPOINT ["formguard-entrypoint"]

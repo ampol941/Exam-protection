@@ -16,6 +16,7 @@ import ShareIcon from "@mui/icons-material/Share";
 import MonitorIcon from "@mui/icons-material/Monitor";
 import PeopleAltOutlinedIcon from "@mui/icons-material/PeopleAltOutlined";
 import { Link } from "@inertiajs/react";
+import { AudienceChip } from "@/components/exams/ExamAudience";
 import dayjs from "dayjs";
 import "dayjs/locale/th";
 
@@ -79,6 +80,11 @@ export default function FormCard({ f, openMenu, onShare }: any) {
                                 sx={{ height: 24, fontSize: "0.75rem" }}
                             />
                         </Stack>
+
+                        {/* ใครเข้าสอบได้: เตือนเมื่อยังไม่ได้เลือกชั้นเรียนหรือรายวิชา */}
+                        <Box sx={{ mt: 1 }}>
+                            <AudienceChip audience={f.audience} />
+                        </Box>
                     </CardContent>
                 </CardActionArea>
             </Link>

@@ -215,6 +215,40 @@ test('a teacher creates a new exam straight into their course', function () {
         ->assertRedirect(route('exams.show', $form->defaultExamSession()));
 });
 
+test('a teacher picks or changes the course of an exam in the form editor', function () {
+    $student = courseStudent($this->room1);
+    $first = makeCourse($this);
+    $second = makeCourse($this, ['subject_code' => 'X-2', 'subject_name' => 'วิชาที่สอง']);
+    $form = makeForm($this, 'สอบย่อย');
+    $exam = $form->defaultExamSession();
+    $payload = fn (array $extra) => array_merge(['title' => 'สอบย่อย', 'questions' => [[
+        'type' => 'answer', 'question_type' => 'answer', 'text' => 'Q1', 'required' => true, 'point' => 2, 'order' => 1,
+    ]]], $extra);
+
+    $this->actingAs($this->teacher)->get("/forms/{$form->id}/edit")
+        ->assertInertia(fn (AssertableInertia $p) => $p->has('courses', 2)->where('formData.course_id', null));
+
+    $this->actingAs($this->teacher)->put("/forms/{$form->id}", $payload(['course_id' => $first->id]))->assertSessionHasNoErrors();
+    expect(CourseItem::courseIdForExam($exam->id))->toBe($first->id);
+
+    // นักเรียนเห็นข้อสอบในหน้ารายวิชา
+    auth('web')->logout();
+    $this->actingAs($student, 'student_account')->get("/student/courses/{$first->id}")
+        ->assertInertia(fn (AssertableInertia $p) => $p->where('exams.0.title', 'สอบย่อย'));
+
+    $this->actingAs($this->teacher, 'web')->put("/forms/{$form->id}", $payload(['course_id' => $second->id]))->assertSessionHasNoErrors();
+    expect(CourseItem::courseIdForExam($exam->id))->toBe($second->id)
+        ->and(CourseItem::count())->toBe(1);
+
+    $this->actingAs($this->teacher, 'web')->put("/forms/{$form->id}", $payload(['course_id' => null]))->assertSessionHasNoErrors();
+    expect(CourseItem::count())->toBe(0);
+
+    // รายวิชาของครูคนอื่นเลือกไม่ได้
+    $foreign = Course::create(['subject_id' => $first->subject_id, 'academic_term_id' => $this->term->id, 'owner_id' => User::factory()->create()->id, 'title' => 'ของคนอื่น']);
+    $this->actingAs($this->teacher, 'web')->put("/forms/{$form->id}", $payload(['course_id' => $foreign->id]))->assertForbidden();
+    expect(CourseItem::count())->toBe(0);
+});
+
 test('teachers cannot create exams into another teacher\'s course', function () {
     $course = makeCourse($this);
     $other = User::factory()->create();
@@ -300,6 +334,34 @@ test('student pages never share the student as the teacher user', function () {
 });
 
 // ---------- exams in courses ----------
+
+test('teachers are told when no student can reach an exam', function () {
+    $form = makeForm($this, 'ยังไม่มีใครสอบได้');
+    $exam = $form->defaultExamSession();
+
+    expect($exam->audience())->toMatchArray(['classrooms' => [], 'course' => null, 'reachable' => false]);
+    $this->actingAs($this->teacher)->get("/exams/{$exam->id}/monitor")
+        ->assertInertia(fn (AssertableInertia $p) => $p->where('audience.reachable', false));
+    $this->actingAs($this->teacher)->get('/forms')
+        ->assertInertia(fn (AssertableInertia $p) => $p->where('forms.data.0.audience.reachable', false));
+    $this->actingAs($this->teacher)->get("/forms/{$form->id}/edit")
+        ->assertInertia(fn (AssertableInertia $p) => $p->where('audience.reachable', false));
+
+    // อยู่ในรายวิชาฉบับร่าง: ยังสอบไม่ได้ และบอกสาเหตุ
+    $draft = makeCourse($this, ['status' => 'draft']);
+    attachExam($this, $draft, $form);
+    expect($exam->audience()['reachable'])->toBeFalse()
+        ->and($exam->audience()['course']['problem'])->toBe('รายวิชายังเป็นฉบับร่าง');
+
+    $draft->update(['status' => 'published']);
+    expect($exam->audience()['reachable'])->toBeTrue();
+
+    // เลือกชั้นเรียนให้แบบทดสอบโดยตรงก็สอบได้
+    $other = makeForm($this, 'มอบให้ชั้น');
+    $other->classrooms()->sync([$this->room2->id]);
+    expect($other->defaultExamSession()->audience())->toMatchArray(['classrooms' => ['ชอธ. 3/2'], 'reachable' => true]);
+});
+
 
 test('an exam in a course can be sat by enrolled students even if the form has no classrooms', function () {
     $student = courseStudent($this->room1);

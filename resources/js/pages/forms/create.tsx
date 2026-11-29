@@ -1,6 +1,6 @@
 import WordImportDialog from "@/components/forms/WordImportDialog";
 import DescriptionIcon from "@mui/icons-material/Description";
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import {
     Box,
     Paper,
@@ -33,6 +33,7 @@ import AuthLayout from '@/layouts/AuthLayout';
 import ShuffleSettings from '@/components/forms/ShuffleSettings';
 import TimeLimitSetting from '@/components/forms/TimeLimitSetting';
 import ClassroomSelect, { type Classroom } from '@/components/forms/ClassroomSelect';
+import CourseSelect, { type CourseOption } from '@/components/forms/CourseSelect';
 import ResultVisibilitySettings from '@/components/forms/ResultVisibilitySettings';
 import RetakeSettings from '@/components/forms/RetakeSettings';
 const sanitizeString = (str: any) => {
@@ -365,7 +366,7 @@ function GoogleFormImportDialog({ open, onClose, onImport }: any) {
 
 type CourseTarget = { id: number; title: string; subject_code: string };
 
-export default function Create({ classrooms, course }: { classrooms?: Classroom[]; course?: CourseTarget | null }) {
+export default function Create({ classrooms, courses, course }: { classrooms?: Classroom[]; courses?: CourseOption[]; course?: CourseTarget | null }) {
     const {
         form,
         addQuestion,
@@ -395,11 +396,13 @@ export default function Create({ classrooms, course }: { classrooms?: Classroom[
         return !Array.isArray(q.choices) || !q.choices.some((c: any) => Boolean(c.is_correct));
     }).length;
 
-    // สร้างจากหน้ารายวิชา: เซิร์ฟเวอร์เพิ่มแบบทดสอบเข้ารายวิชาให้ แล้วกลับไปหน้ารายวิชา
-    const handleSave = () => {
-        if (course) form.transform((data: any) => ({ ...data, course_id: course.id }));
-        form.post(store().url);
-    };
+    // สร้างจากหน้ารายวิชา (?course=): เลือกรายวิชานั้นไว้ให้ บันทึกแล้วกลับไปหน้ารายวิชา
+    useEffect(() => {
+        if (course && form.data.course_id === null) form.setData('course_id', course.id);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [course?.id]);
+
+    const handleSave = () => form.post(store().url);
 
         const handleWordImport = useCallback(
         (data: any) => {
@@ -548,14 +551,20 @@ const handleGoogleFormImport = useCallback(
                     onChange={(e) => form.setData('description', e.target.value)}
                 />
 
-                {!course && (
-                    <ClassroomSelect
-                        classrooms={classrooms ?? []}
-                        value={form.data.classroom_ids}
-                        error={(form.errors as any).classroom_ids}
-                        onChange={(ids) => form.setData('classroom_ids', ids)}
-                    />
-                )}
+                <CourseSelect
+                    courses={courses ?? []}
+                    value={form.data.course_id}
+                    error={(form.errors as any).course_id}
+                    onChange={(id) => form.setData('course_id', id)}
+                />
+
+                <ClassroomSelect
+                    classrooms={classrooms ?? []}
+                    value={form.data.classroom_ids}
+                    error={(form.errors as any).classroom_ids}
+                    onChange={(ids) => form.setData('classroom_ids', ids)}
+                    helperText={form.data.course_id ? 'ไม่ต้องเลือกก็ได้ ถ้าเลือกรายวิชาแล้ว นักเรียนในรายวิชาเข้าสอบได้อยู่แล้ว' : undefined}
+                />
 
                 <TimeLimitSetting
                     value={form.data.time_limit_minutes}

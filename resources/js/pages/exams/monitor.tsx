@@ -1,3 +1,4 @@
+import { AudienceAlert } from "@/components/exams/ExamAudience";
 import { useEffect, useRef, useState, useMemo, forwardRef } from "react";
 import {
     Alert,
@@ -351,7 +352,7 @@ const SORT_OPTIONS = [
     { value: 'cheat_count:desc', label: 'จำนวนครั้งที่โกง มาก → น้อย' },
 ];
 
-export default function Monitor({ exam, participants, filters, timeSettings, resultSettings, retakeSettings }: any) {
+export default function Monitor({ exam, participants, filters, timeSettings, resultSettings, retakeSettings, audience }: any) {
     const theme = useTheme();
     const isMobile = useMediaQuery(theme.breakpoints.down('md'));
     const isSmall = useMediaQuery(theme.breakpoints.down('sm'));
@@ -903,6 +904,8 @@ export default function Monitor({ exam, participants, filters, timeSettings, res
 
     return (
         <AuthLayout mode={1}>
+            <AudienceAlert audience={audience} formId={exam.form_id} />
+
             {/* HEADER */}
             <Card
                 elevation={0}

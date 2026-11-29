@@ -127,6 +127,7 @@ class FormController extends Controller
 
         return Inertia::render('forms/create', [
             'classrooms' => Classroom::options(),
+            'courses' => self::courseOptions($request->user()),
             'course' => $course ? ['id' => $course->id, 'title' => $course->title, 'subject_code' => $course->subject->code] : null,
         ]);
     }
@@ -222,11 +223,7 @@ class FormController extends Controller
 
         $validated = $validator->validate();
 
-        $course = null;
-        if (! empty($validated['course_id'])) {
-            $course = \App\Models\Course::where('owner_id', $request->user()->id)->find($validated['course_id']);
-            abort_unless($course, 403, 'เพิ่มข้อสอบได้เฉพาะรายวิชาที่คุณสอน');
-        }
+        $course = self::ownedCourse($request, $validated['course_id'] ?? null);
 
         $form = Form::create([
             'title' => $validated['title'],
@@ -273,7 +270,7 @@ class FormController extends Controller
         $this->ensureDefaultExamSession($form);
 
         if ($course) {
-            CourseExamController::attachForm($course, $form);
+            self::syncCourse($form, $course);
 
             return redirect()->route('courses.show', $course)->with('success', 'สร้างแบบทดสอบและเพิ่มเข้ารายวิชาแล้ว');
         }
@@ -302,6 +299,7 @@ class FormController extends Controller
                     'updated_at' => $form->updated_at,
                     'exam_id' => $exam->id,
                     'participants_count' => $exam->participants()->count(),
+                    'audience' => $exam->audience(),
                 ];
             });
 
@@ -327,6 +325,7 @@ class FormController extends Controller
             'max_retakes' => 'nullable|integer|min:1|max:5',
             'classroom_ids' => 'sometimes|array',
             'classroom_ids.*' => 'integer|exists:classrooms,id',
+            'course_id' => 'nullable|integer',
             'questions' => 'required|array|min:1|max:200',
             'questions.*.id' => 'nullable|string|exists:questions,id',
             'questions.*.question_type' => 'nullable|string|in:choice,answer',
@@ -423,6 +422,9 @@ class FormController extends Controller
             'max_retakes' => $validated['max_retakes'] ?? $form->max_retakes,
         ]);
 
+        if (array_key_exists('course_id', $validated)) {
+            self::syncCourse($form, self::ownedCourse($request, $validated['course_id']));
+        }
         if (array_key_exists('classroom_ids', $validated)) {
             $form->classrooms()->sync($validated['classroom_ids']);
         }
@@ -485,13 +487,16 @@ class FormController extends Controller
         $exam = $this->ensureDefaultExamSession($form);
 
         return Inertia::render('forms/edit', [
-            'formData' => $this->loadForm($form),
+            'formData' => $this->loadForm($form)->setAttribute('course_id', \App\Models\CourseItem::courseIdForExam($exam->id)),
             'classrooms' => Classroom::options(),
+            'courses' => self::courseOptions($request->user()),
             'exam' => [
                 'id' => $exam->id,
                 'title' => $exam->title,
                 'participants_count' => $exam->participants()->count(),
             ],
+            // ใครเข้าสอบได้ ใช้ล็อกปุ่มแชร์ลิงก์จนกว่าจะเลือกชั้นเรียนหรือเพิ่มเข้ารายวิชา
+            'audience' => $exam->audience(),
         ]);
     }
 
@@ -501,5 +506,65 @@ class FormController extends Controller
         $form->delete();
 
         return redirect()->route('forms.index')->with('success', 'ลบสำเร็จ');
+    }
+
+    /**
+     * รายวิชาที่ครูคนนี้สอน สำหรับช่อง "รายวิชา" ในหน้าสร้าง/แก้ไขแบบทดสอบ (ภาคล่าสุดก่อน)
+     *
+     * @return list<array{id: int, label: string, archived: bool}>
+     */
+    public static function courseOptions(?\App\Models\User $user): array
+    {
+        if (! $user) {
+            return [];
+        }
+
+        return \App\Models\Course::query()
+            ->where('courses.owner_id', $user->id)
+            ->with(['subject:id,code', 'term', 'classrooms:id,name,room'])
+            ->join('academic_terms', 'academic_terms.id', '=', 'courses.academic_term_id')
+            ->orderByDesc('academic_terms.year')->orderByDesc('academic_terms.semester')->orderBy('courses.title')
+            ->select('courses.*')
+            ->get()
+            ->map(fn (\App\Models\Course $c) => [
+                'id' => $c->id,
+                'label' => trim("{$c->subject?->code} {$c->title}"),
+                'detail' => trim('ภาค '.$c->term?->label.($c->classrooms->isNotEmpty() ? ' • '.$c->classrooms->pluck('label')->join(', ') : '')),
+                'archived' => $c->status === 'archived',
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * รายวิชาที่เลือก ต้องเป็นของครูที่ล็อกอินอยู่ (null = ไม่อยู่ในรายวิชา)
+     */
+    private static function ownedCourse(Request $request, mixed $courseId): ?\App\Models\Course
+    {
+        if (empty($courseId)) {
+            return null;
+        }
+        $course = \App\Models\Course::where('owner_id', $request->user()->id)->find($courseId);
+        abort_unless($course, 403, 'เพิ่มข้อสอบได้เฉพาะรายวิชาที่คุณสอน');
+
+        return $course;
+    }
+
+    /**
+     * ย้ายข้อสอบของแบบทดสอบไปอยู่รายวิชาที่เลือก หรือเอาออกจากรายวิชา (null)
+     * ข้อสอบหนึ่งชุดอยู่ได้รายวิชาเดียว ถ้าย้ายวิชา รายการเดิมจะถูกลบ
+     */
+    private static function syncCourse(Form $form, ?\App\Models\Course $course): void
+    {
+        $exam = $form->defaultExamSession();
+        $current = \App\Models\CourseItem::where('itemable_type', \App\Models\CourseItem::EXAM)->where('itemable_id', $exam->id)->first();
+
+        if ($current && $course && (int) $current->course_id === (int) $course->id) {
+            return;
+        }
+        $current?->delete();
+        if ($course) {
+            CourseExamController::attachForm($course, $form);
+        }
     }
 }
