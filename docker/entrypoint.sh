@@ -13,9 +13,15 @@ as_www() {
     fi
 }
 
+# สร้างคีย์ใหม่ไม่ต้องมีคีย์เดิมและไม่ต้องรอฐานข้อมูล
+case "$*" in
+    *"artisan key:generate"*) exec "$@" ;;
+esac
+
 if [ -z "$APP_KEY" ]; then
     echo "ยังไม่ได้ตั้ง APP_KEY ใน .env.docker" >&2
-    echo "สร้างด้วย: docker compose run --rm app php artisan key:generate --show แล้วนำค่าไปใส่" >&2
+    echo "สร้างด้วย: docker compose run --rm --no-deps app php artisan key:generate --show แล้วนำค่าไปใส่" >&2
+    echo "หรือ: echo \"base64:\$(openssl rand -base64 32)\"" >&2
     exit 1
 fi
 
